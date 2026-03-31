@@ -52,14 +52,14 @@
                 <section class="list-section-cute text-center">
                     <div class="relative inline-block group mb-6">
                         <div class="w-32 h-32 rounded-full p-1 bg-gradient-to-tr from-green-400 to-green-100 shadow-xl mx-auto overflow-hidden">
-                            <img id="avatarPreview" src="{{ Auth::user()->avatar ? asset('storage/' . Auth::user()->avatar) : 'https://ui-avatars.com/api/?name=' . urlencode(Auth::user()->name) . '&background=A8D4AB&color=2D3B2D' }}" 
+                            <img id="avatarPreview" src="{{ Auth::user()->avatar ? asset('storage/' . Auth::user()->avatar) : 'https://ui-avatars.com/api/?name=' . urlencode(Auth::user()->name ?? Auth::user()->username) . '&background=A8D4AB&color=2D3B2D' }}" 
                                  class="w-full h-full rounded-full object-cover">
                         </div>
                         <button type="button" id="openCameraButton" class="absolute bottom-0 right-0 w-10 h-10 bg-white rounded-full border-4 border-green-50 flex items-center justify-center text-green-600 shadow-lg hover:scale-110 transition-transform">
                             <i class="fas fa-camera text-sm"></i>
                         </button>
                     </div>
-                    <h3 class="font-bold text-green-900 text-xl">{{ Auth::user()->name }}</h3>
+                    <h3 class="font-bold text-green-900 text-xl">{{ Auth::user()->name ?? Auth::user()->username }}</h3>
                     <p class="text-xs text-green-600 font-bold uppercase tracking-widest mt-1">{{ Auth::user()->role }}</p>
                     <div class="mt-6 pt-6 border-t border-green-50">
                         <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-2">Member Sejak</p>
@@ -85,6 +85,10 @@
                             <div class="form-group-cute md:col-span-2">
                                 <label class="label-cute">Alamat Email</label>
                                 <input type="email" name="email" class="input-cute" value="{{ Auth::user()->email }}" required>
+                            </div>
+                            <div class="form-group-cute md:col-span-2">
+                                <label class="label-cute">Nomor WhatsApp</label>
+                                <input type="text" name="whatsapp_number" class="input-cute" value="{{ Auth::user()->whatsapp_number }}" placeholder="08xxxx atau 62xxxx">
                             </div>
                             <div class="form-group-cute md:col-span-2">
                                 <label class="label-cute">Ubah Foto Profil</label>

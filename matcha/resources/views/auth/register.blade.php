@@ -3,8 +3,12 @@
 <head> 
     <meta charset="UTF-8"> 
     <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
-    <title>Daftar Akun - CIYA's🍵</title> 
+    <title>Daftar Akun - {{ $appName }} 🍵</title> 
+    <link rel="icon" href="{{ $appLogo ? asset('storage/' . $appLogo) : asset('logo.png') }}" type="image/png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"> 
+    @if(($captchaMode ?? 'offline') === 'google' && !empty($captchaSiteKey))
+        <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+    @endif
     <style> 
         @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap'); 
          
@@ -169,6 +173,31 @@
             font-weight: 700; 
             text-align: center;
         } 
+
+        .captcha-box {
+            background: #f6fbf7;
+            border: 1px solid #d7eadb;
+            border-radius: 15px;
+            padding: 14px 16px;
+        }
+
+        .captcha-label {
+            display: block;
+            color: #5d875d;
+            font-size: 0.88rem;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .captcha-question {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #406040;
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
  
         @media (max-width: 480px) { 
             .matcha-container { width: 95%; margin: 10px; } 
@@ -214,6 +243,11 @@
                     <input type="email" name="email" class="matcha-input" placeholder="Email" value="{{ old('email') }}" required> 
                     <i class="fas fa-envelope input-icon"></i> 
                 </div> 
+
+                <div class="input-group"> 
+                    <input type="text" name="whatsapp_number" class="matcha-input" placeholder="Nomor WhatsApp" value="{{ old('whatsapp_number') }}"> 
+                    <i class="fab fa-whatsapp input-icon"></i> 
+                </div> 
  
                 <div class="input-group"> 
                     <input type="password" name="password" class="matcha-input" placeholder="Password" required> 
@@ -224,6 +258,26 @@
                     <input type="password" name="password_confirmation" class="matcha-input" placeholder="Konfirmasi Password" required> 
                     <i class="fas fa-check-double input-icon"></i> 
                 </div> 
+
+                @if(($captchaMode ?? 'offline') === 'google')
+                    <div class="captcha-box">
+                        <span class="captcha-label">Google reCAPTCHA</span>
+                        @if(!empty($captchaSiteKey))
+                            <div class="g-recaptcha" data-sitekey="{{ $captchaSiteKey }}"></div>
+                        @else
+                            <p class="text-sm text-red-600 font-semibold">Google reCAPTCHA belum dikonfigurasi.</p>
+                        @endif
+                    </div>
+                @else
+                    <div class="captcha-box">
+                        <label class="captcha-label" for="captcha_answer">Captcha Offline</label>
+                        <div class="captcha-question">
+                            <i class="fas fa-shield-alt"></i>
+                            <span>{{ $captchaQuestion ?? session('captcha_question') }} = ?</span>
+                        </div>
+                        <input type="text" name="captcha_answer" id="captcha_answer" class="matcha-input" placeholder="Masukkan hasil penjumlahan" required>
+                    </div>
+                @endif
  
                 <button type="submit" class="matcha-button"> 
                     Daftar Sekarang

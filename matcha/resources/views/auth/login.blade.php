@@ -3,7 +3,8 @@
 <head> 
     <meta charset="UTF-8"> 
     <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
-    <title>Login - MatchaKu 🍵</title> 
+    <title>Login - {{ $appName }} 🍵</title> 
+    <link rel="icon" href="{{ $appLogo ? asset('storage/' . $appLogo) : asset('logo.png') }}" type="image/png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"> 
     <style> 
         @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap'); 
@@ -251,7 +252,7 @@
                         <input type="checkbox" name="remember" id="remember" class="matcha-checkbox"> 
                         <label for="remember" class="checkbox-label">Ingat saya</label> 
                     </div> 
-                    <a href="#" class="forgot-link">Lupa password?</a> 
+                    <a href="{{ route('password.request') }}" class="forgot-link">Lupa password?</a> 
                 </div> 
  
                 <button type="submit" class="matcha-button"> 

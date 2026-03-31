@@ -130,6 +130,8 @@
 
     .role-superadmin { background: #E8F5E9; color: #2E7D32; }
     .role-pemilik { background: #E3F2FD; color: #1565C0; }
+    .role-admin { background: #F3E8FF; color: #7E22CE; }
+    .role-manager { background: #E0F2FE; color: #0369A1; }
 
     .activity-desc {
         font-size: 0.85rem;

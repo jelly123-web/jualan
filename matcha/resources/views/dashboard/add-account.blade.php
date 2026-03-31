@@ -234,6 +234,16 @@
             background-color: var(--peach);
             color: var(--text-dark);
         }
+
+        .role-admin-cute {
+            background-color: #ede9fe;
+            color: #6d28d9;
+        }
+
+        .role-manager-cute {
+            background-color: #e0f2fe;
+            color: #0369a1;
+        }
         
         .role-user-cute {
             background-color: #e3f2fd;
@@ -283,6 +293,10 @@
                             <input type="email" name="email" class="input-cute" placeholder="email@example.com" value="{{ old('email') }}" required>
                         </div>
                         <div class="form-group-cute mb-5">
+                            <label class="label-cute">Nomor WhatsApp</label>
+                            <input type="text" name="whatsapp_number" class="input-cute" placeholder="08xxxx atau 62xxxx" value="{{ old('whatsapp_number') }}">
+                        </div>
+                        <div class="form-group-cute mb-5">
                             <label class="label-cute">Password Rahasia</label>
                             <input type="password" name="password" class="input-cute" placeholder="Minimal 8 karakter" required>
                             <p class="text-[10px] text-gray-400 mt-1 ml-2 italic">Min. 8 karakter ya!</p>
@@ -291,6 +305,8 @@
                             <label class="label-cute">Pilih Role</label>
                             <select name="role" class="select-cute" required>
                                 <option value="pemilik" {{ old('role') == 'pemilik' ? 'selected' : '' }}>Pemilik (Penjual)</option>
+                                <option value="admin" {{ old('role') == 'admin' ? 'selected' : '' }}>Admin</option>
+                                <option value="manager" {{ old('role') == 'manager' ? 'selected' : '' }}>Manager</option>
                                 <option value="user" {{ old('role') == 'user' ? 'selected' : '' }}>User (Pembeli)</option>
                                 <option value="superadmin" {{ old('role') == 'superadmin' ? 'selected' : '' }}>Super Admin</option>
                             </select>
@@ -320,7 +336,7 @@
                                     <div>
                                         <h4 class="font-bold text-green-900 text-base leading-tight">{{ $user->name }}</h4>
                                         <p class="text-[10px] text-green-600 font-bold uppercase">@<span>{{ $user->username }}</span> • {{ $user->email }}</p>
-                                        <span class="inline-block mt-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-full {{ $user->role === 'superadmin' ? 'bg-purple-50 text-purple-600' : ($user->role === 'pemilik' ? 'bg-orange-50 text-orange-600' : 'bg-blue-50 text-blue-600') }}">
+                                        <span class="inline-block mt-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-full {{ $user->role === 'superadmin' ? 'bg-purple-50 text-purple-600' : ($user->role === 'pemilik' ? 'bg-orange-50 text-orange-600' : ($user->role === 'admin' ? 'bg-violet-50 text-violet-600' : ($user->role === 'manager' ? 'bg-sky-50 text-sky-600' : 'bg-blue-50 text-blue-600'))) }}">
                                             {{ $user->role }}
                                         </span>
                                     </div>
@@ -333,6 +349,7 @@
                                             name: '{{ addslashes($user->name) }}',
                                             username: '{{ addslashes($user->username) }}',
                                             email: '{{ addslashes($user->email) }}',
+                                            whatsapp_number: '{{ addslashes($user->whatsapp_number ?? '') }}',
                                             role: '{{ $user->role }}'
                                         })"
                                         class="btn-icon-cute" title="Edit">
@@ -382,6 +399,10 @@
                         <input type="email" name="email" id="edit_email" class="form-control" required>
                     </div>
                     <div class="form-group">
+                        <label class="form-label">Nomor WhatsApp</label>
+                        <input type="text" name="whatsapp_number" id="edit_whatsapp_number" class="form-control">
+                    </div>
+                    <div class="form-group">
                         <label class="form-label">Password Baru (Kosongkan jika tidak diganti)</label>
                         <input type="password" name="password" id="edit_password" class="form-control" placeholder="Minimal 8 karakter">
                     </div>
@@ -389,6 +410,8 @@
                         <label class="form-label">Pilih Role</label>
                         <select name="role" id="edit_role" class="form-select" required>
                             <option value="pemilik">Pemilik (Penjual)</option>
+                            <option value="admin">Admin</option>
+                            <option value="manager">Manager</option>
                             <option value="user">User (Pembeli)</option>
                             <option value="superadmin">Super Admin</option>
                         </select>
@@ -444,7 +467,13 @@
 
                     if (response.ok) {
                         const user = data.user;
-                        const roleClass = user.role === 'superadmin' ? 'role-superadmin-cute' : (user.role === 'pemilik' ? 'role-pemilik-cute' : 'role-user-cute');
+                        const roleClass = user.role === 'superadmin'
+                            ? 'role-superadmin-cute'
+                            : (user.role === 'pemilik'
+                                ? 'role-pemilik-cute'
+                                : (user.role === 'admin'
+                                    ? 'role-admin-cute'
+                                    : (user.role === 'manager' ? 'role-manager-cute' : 'role-user-cute')));
                         
                         const newUserHtml = `
                             <div class="user-card-cute reveal visible" style="opacity: 1; transform: translateY(0);">
@@ -468,6 +497,7 @@
                                             name: '${user.name.replace(/'/g, "\\'")}',
                                             username: '${user.username.replace(/'/g, "\\'")}',
                                             email: '${user.email.replace(/'/g, "\\'")}',
+                                            whatsapp_number: '${(user.whatsapp_number ?? '').replace(/'/g, "\\'")}',
                                             role: '${user.role}'
                                         })"
                                         class="btn-icon-cute" title="Edit">✏️</button>
@@ -510,6 +540,7 @@
             document.getElementById('edit_name').value = user.name;
             document.getElementById('edit_username').value = user.username;
             document.getElementById('edit_email').value = user.email;
+            document.getElementById('edit_whatsapp_number').value = user.whatsapp_number ?? '';
             document.getElementById('edit_role').value = user.role;
             document.getElementById('edit_password').value = ""; // Clear password field
             

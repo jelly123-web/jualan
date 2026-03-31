@@ -266,6 +266,10 @@
             <div class="lg:col-span-9">
                 <form action="{{ route('settings.update') }}" method="POST" enctype="multipart/form-data">
                     @csrf
+                    @php
+                        $appLogoSetting = $settings->firstWhere('key', 'app_logo');
+                        $appLogoValue = $appLogoSetting->value ?? null;
+                    @endphp
                     
                     <!-- Tab Umum -->
                     <div x-show="activeTab === 'umum'" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 transform translate-y-4" x-transition:enter-end="opacity-100 transform translate-y-0">
@@ -276,7 +280,7 @@
                             
                             <div class="space-y-6">
                                 @foreach($settings as $setting)
-                                    @if($setting->group === 'general' && $setting->type !== 'image' && $setting->key !== 'carousel_images')
+                                    @if($setting->group === 'general' && $setting->type !== 'image' && !in_array($setting->key, ['carousel_images', 'captcha_mode', 'captcha_site_key', 'captcha_secret_key']))
                                         <div class="form-group-cute">
                                             <label class="label-cute">{{ $setting->label }}</label>
                                             @if($setting->type === 'string' || $setting->type === 'text')
@@ -288,6 +292,25 @@
                                         </div>
                                     @endif
                                 @endforeach
+
+                                <div class="form-group-cute">
+                                    <label class="label-cute">Mode Captcha</label>
+                                    <select name="settings[captcha_mode]" class="input-cute">
+                                        <option value="offline" {{ ($captchaSettingMap['captcha_mode'] ?? 'offline') === 'offline' ? 'selected' : '' }}>Offline - Penjumlahan</option>
+                                        <option value="google" {{ ($captchaSettingMap['captcha_mode'] ?? '') === 'google' ? 'selected' : '' }}>Online - Google reCAPTCHA</option>
+                                    </select>
+                                    <p class="text-[11px] text-gray-400 mt-2 ml-2 italic">Mode offline memakai soal penjumlahan. Mode online memakai Google reCAPTCHA.</p>
+                                </div>
+
+                                <div class="form-group-cute">
+                                    <label class="label-cute">Google reCAPTCHA Site Key</label>
+                                    <input type="text" name="settings[captcha_site_key]" class="input-cute" value="{{ $captchaSettingMap['captcha_site_key'] ?? '' }}" placeholder="Masukkan site key">
+                                </div>
+
+                                <div class="form-group-cute">
+                                    <label class="label-cute">Google reCAPTCHA Secret Key</label>
+                                    <input type="text" name="settings[captcha_secret_key]" class="input-cute" value="{{ $captchaSettingMap['captcha_secret_key'] ?? '' }}" placeholder="Masukkan secret key">
+                                </div>
 
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8">
                                     @foreach($settings as $setting)
@@ -322,11 +345,10 @@
                                 <label class="label-cute">Logo Aplikasi</label>
                                 <div class="flex flex-col md:flex-row items-center gap-8 bg-green-50/30 p-6 rounded-[25px] border-2 border-dashed border-green-100">
                                     <div class="logo-preview-wrapper">
-                                        <div id="logoPreview" class="logo-preview-box {{ !empty($settings->where('key', 'app_logo')->first()->value) ? '' : 'hidden' }}">
-                                            @php $logo = $settings->where('key', 'app_logo')->first()->value; @endphp
-                                            <img src="{{ $logo ? asset('storage/' . $logo) : '' }}" class="w-full h-full object-contain p-2">
+                                        <div id="logoPreview" class="logo-preview-box {{ !empty($appLogoValue) ? '' : 'hidden' }}">
+                                            <img src="{{ $appLogoValue ? asset('storage/' . $appLogoValue) : '' }}" class="w-full h-full object-contain p-2">
                                         </div>
-                                        <div id="logoEmptyPreview" class="logo-preview-box {{ empty($settings->where('key', 'app_logo')->first()->value) ? '' : 'hidden' }}">
+                                        <div id="logoEmptyPreview" class="logo-preview-box {{ empty($appLogoValue) ? '' : 'hidden' }}">
                                             <i class="fas fa-image text-4xl text-green-200"></i>
                                         </div>
                                         <button type="button" id="logo_camera_btn" class="camera-btn-cute">
@@ -401,7 +423,7 @@
 
         function editCarouselImage(img) {
             if (typeof PhotoManager !== 'undefined') {
-                const currentSrc = img.src;
+                const currentSrc = img.dataset.originalSrc || img.src;
                 const itemDiv = img.closest('.carousel-item-cute');
                 
                 // Set up context for PhotoManager
@@ -410,6 +432,7 @@
                 PhotoManager.currentRatio = 16 / 7; // Rasio ideal untuk tinggi 450px (Gaya KFC)
                 PhotoManager.currentFileName = 'carousel_edit_' + Date.now() + '.jpg';
                 PhotoManager.currentFileType = 'image/jpeg';
+                PhotoManager.setOriginalSource(currentSrc, img);
                 
                 // Define the onComplete behavior for this specific edit
                 PhotoManager.onComplete = (blob) => {
@@ -530,6 +553,7 @@
                                     const img = document.createElement('img');
                                     img.src = URL.createObjectURL(file);
                                     img.className = 'w-full h-full object-cover cursor-pointer hover:opacity-80 transition-opacity';
+                                    img.dataset.originalSrc = img.src;
                                     img.onclick = function() { editCarouselImage(this); };
                                     
                                     // Individual file input for this new item to handle crops

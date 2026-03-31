@@ -217,7 +217,7 @@
 @section('content')
     <div class="page-header">
         <h2 class="page-title"><span>Laporan Keseluruhan</span></h2>
-        <p class="page-subtitle">Ringkasan performa MatchaKu hari ini</p>
+        <p class="page-subtitle">Ringkasan performa CIYA's hari ini</p>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">

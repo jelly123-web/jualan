@@ -10,14 +10,22 @@ use App\Models\ActivityLog;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-
 use App\Models\Notification;
 use App\Models\User;
+use App\Support\AccessControl;
 
 class CartController extends Controller
 {
+    protected function ensurePermission(string $permissionKey): void
+    {
+        if (!AccessControl::allows(Auth::user(), $permissionKey)) {
+            abort(403, 'Anda tidak memiliki hak akses untuk fitur ini.');
+        }
+    }
+
     public function index(Request $request)
     {
+        $this->ensurePermission('cart.access');
         $cart = session()->get('cart', []);
         if ($request->ajax()) {
             return response()->json($cart);
@@ -27,6 +35,7 @@ class CartController extends Controller
 
     public function add(Request $request, Product $product)
     {
+        $this->ensurePermission('cart.access');
         if (!$product->is_available || $product->stock <= 0) {
             return response()->json(['error' => 'Maaf, stok habis!'], 400);
         }
@@ -58,6 +67,7 @@ class CartController extends Controller
 
     public function update(Request $request)
     {
+        $this->ensurePermission('cart.access');
         if ($request->id && $request->quantity) {
             $product = Product::find($request->id);
             if ($request->quantity > $product->stock) {
@@ -76,6 +86,7 @@ class CartController extends Controller
 
     public function remove(Request $request)
     {
+        $this->ensurePermission('cart.access');
         if ($request->id) {
             $cart = session()->get('cart');
             if (isset($cart[$request->id])) {
@@ -91,6 +102,7 @@ class CartController extends Controller
 
     public function checkout()
     {
+        $this->ensurePermission('cart.access');
         $cart = session()->get('cart', []);
         if (empty($cart)) {
             return redirect()->route('dashboard')->with('error', 'Keranjang masih kosong!');
@@ -100,6 +112,7 @@ class CartController extends Controller
 
     public function processCheckout(Request $request)
     {
+        $this->ensurePermission('cart.access');
         $request->validate([
             'payment_method' => 'required|in:cash,transfer,e-wallet',
             'delivery_type' => 'required|in:pickup,delivery',
@@ -132,6 +145,8 @@ class CartController extends Controller
                 'user_id' => Auth::id(),
                 'invoice_number' => $invoiceNumber,
                 'total_amount' => $totalAmount,
+                'pay_amount' => $totalAmount,
+                'change_amount' => 0,
                 'payment_method' => $request->payment_method,
                 'payment_status' => $request->payment_method === 'cash' ? 'confirmed' : 'pending',
                 'payment_proof' => $imagePath,
@@ -141,11 +156,14 @@ class CartController extends Controller
             ]);
 
             foreach ($cart as $id => $details) {
+                $subtotal = $details['price'] * $details['quantity'];
+
                 TransactionItem::create([
                     'transaction_id' => $transaction->id,
                     'product_id' => $id,
                     'quantity' => $details['quantity'],
-                    'price' => $details['price']
+                    'price' => $details['price'],
+                    'subtotal' => $subtotal,
                 ]);
 
                 // Kurangi stok produk
@@ -166,8 +184,8 @@ class CartController extends Controller
 
             session()->forget('cart');
             
-            // Notifikasi untuk Pemilik & Superadmin
-            $admins = User::whereIn('role', ['superadmin', 'pemilik'])->get();
+            // Notifikasi untuk role manajemen
+            $admins = User::whereIn('role', ['superadmin', 'pemilik', 'admin', 'manager'])->get();
             $paymentLabel = $request->payment_method === 'cash' ? 'Tunai' : ($request->payment_method === 'transfer' ? 'Transfer Bank' : 'E-Wallet');
             $deliveryLabel = $request->delivery_type === 'delivery' ? 'Antar ke Lokasi' : 'Ambil Sendiri';
             $addressInfo = $request->delivery_type === 'delivery' ? "\nAlamat: " . $request->address : "";
@@ -177,7 +195,7 @@ class CartController extends Controller
                 Notification::create([
                     'user_id' => $admin->id,
                     'title' => 'Pesanan Baru!',
-                    'message' => "Ada pesanan baru #{$invoiceNumber} dari " . Auth::user()->name . ".\nTotal: Rp " . number_format($totalAmount, 0, ',', '.') . " (" . $paymentLabel . ")\nMetode: " . $deliveryLabel . $addressInfo . "\nMenu: " . $itemsList,
+                    'message' => "Ada pesanan baru #{$invoiceNumber} dari " . (Auth::user()->name ?? Auth::user()->username) . ".\nTotal: Rp " . number_format($totalAmount, 0, ',', '.') . " (" . $paymentLabel . ")\nMetode: " . $deliveryLabel . $addressInfo . "\nMenu: " . $itemsList,
                     'type' => 'order'
                 ]);
             }
@@ -203,6 +221,7 @@ class CartController extends Controller
 
     public function myOrders()
     {
+        $this->ensurePermission('buyer.orders');
         $orders = Transaction::where('user_id', Auth::id())->with('items.product')->latest()->get();
         return view('cart.history', compact('orders'));
     }

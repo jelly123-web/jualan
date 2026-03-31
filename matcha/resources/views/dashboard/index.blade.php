@@ -49,6 +49,53 @@
             box-shadow: 0 12px 24px var(--shadow-soft);
         }
 
+        .insight-panel {
+            background: linear-gradient(180deg, #ffffff 0%, #f7fbf8 100%);
+            border-radius: 28px;
+            border: 2px solid #e3f1e8;
+            box-shadow: 0 18px 40px rgba(63, 143, 99, 0.08);
+        }
+
+        .insight-chart-shell {
+            min-height: 360px;
+        }
+
+        .insight-mini-card {
+            background: #f9fdf9;
+            border: 1px solid #dbeee0;
+            border-radius: 22px;
+            padding: 18px;
+        }
+
+        .insight-mini-card strong {
+            display: block;
+            font-size: 1.4rem;
+            line-height: 1.1;
+            color: #16351f;
+            margin-top: 8px;
+        }
+
+        .insight-revenue-card {
+            background: linear-gradient(135deg, #2f8f53 0%, #6cbc80 100%);
+            color: white;
+            border-radius: 24px;
+            padding: 22px;
+            box-shadow: 0 16px 32px rgba(47, 143, 83, 0.2);
+        }
+
+        .insight-revenue-card p,
+        .insight-revenue-card span {
+            color: rgba(255, 255, 255, 0.88);
+        }
+
+        .insight-revenue-card strong {
+            display: block;
+            font-size: 1.75rem;
+            line-height: 1.1;
+            margin: 8px 0 12px;
+            color: white;
+        }
+
         /* Styles for Buyer UI on Dashboard */
         .floating-cart-btn {
             position: fixed;
@@ -147,14 +194,13 @@
     <!-- Welcome Header -->
     <div class="mb-8 reveal"> 
         <p class="text-green-600 font-medium">Selamat datang kembali!</p> 
-        <h2 class="font-display text-3xl md:text-4xl font-bold text-green-900">Hai, {{ Auth::user()->name }}!</h2> 
-        @if(auth()->user()->role === 'user')
-            <p class="text-green-700 font-bold mt-2">Mau minum Matcha apa hari ini? 🍵</p>
+        <h2 class="font-display text-3xl md:text-4xl font-bold text-green-900">Hai, {{ Auth::user()->name ?? Auth::user()->username }}!</h2> 
+        @if(\App\Support\AccessControl::allows(Auth::user(), 'cart.access'))
+            <p class="text-green-700 font-bold mt-2">Mau minum Matcha apa hari ini?</p>
         @endif
     </div>
 
-    @if(auth()->user()->role === 'user' && count($activeOrders) > 0)
-    <!-- Status Pesanan Aktif (Hanya Pembeli) -->
+    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders') && count($activeOrders) > 0)
     <div class="mb-10 reveal">
         <h3 class="font-display text-2xl font-bold text-green-900 mb-6 flex items-center gap-3">
             <i class="fas fa-truck-loading text-green-600"></i>
@@ -184,8 +230,7 @@
     </div>
     @endif
 
-    @if(auth()->user()->role === 'user' && count($completedOrders) > 0)
-    <!-- Riwayat Pesanan Selesai (Hanya Pembeli) -->
+    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders') && count($completedOrders) > 0)
     <div class="mb-10 reveal">
         <h3 class="font-display text-2xl font-bold text-green-900 mb-6 flex items-center gap-3">
             <i class="fas fa-check-double text-green-600"></i>
@@ -210,6 +255,7 @@
         </div>
     </div>
     @endif
+
 
     <!-- Image Slider Section -->
     <div class="mb-10" x-data="{ 
@@ -288,7 +334,7 @@
                             <p class="text-[10px] text-gray-400 font-medium">Sisa: <span class="font-bold {{ $product->stock <= 3 ? 'text-orange-500' : 'text-green-700' }}">{{ $product->stock }}</span></p>
                         </div>
                         
-                        @if(auth()->user()->role === 'user' && $product->is_available && $product->stock > 0)
+                        @if(\App\Support\AccessControl::allows(Auth::user(), 'cart.access') && $product->is_available && $product->stock > 0)
                             <div class="flex gap-2">
                                 <button onclick="addToCart({{ $product->id }})" class="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm active:scale-95">
                                     <i class="fas fa-cart-plus"></i>
@@ -310,7 +356,7 @@
         </div>
     </div>
 
-    @if((Auth::user()->role === 'superadmin' || Auth::user()->role === 'pemilik') && $totalOrders > 0)
+    @if(in_array(Auth::user()->role, ['superadmin', 'pemilik', 'admin', 'manager']) && $totalOrders > 0)
     <!-- Admin Stats Section -->
     <div class="mb-10 grid grid-cols-1 md:grid-cols-3 gap-6 reveal">
         <div class="stat-card-new flex items-center gap-4">
@@ -343,7 +389,75 @@
     </div>
     @endif
 
-    @if(auth()->user()->role === 'user')
+    @if(in_array(Auth::user()->role, ['superadmin', 'pemilik']))
+    <div class="mb-10 grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.9fr)] gap-6 reveal">
+        <section class="insight-panel p-6 md:p-7">
+            <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-6">
+                <div>
+                    <p class="text-xs font-black uppercase tracking-[0.25em] text-green-500">Analitik Hari Ini</p>
+                    <h3 class="font-display text-2xl md:text-3xl font-bold text-green-950">Grafik Transaksi Harian</h3>
+                    <p class="text-sm text-green-700 mt-2">Pantau jumlah transaksi dan omzet per jam untuk hari ini.</p>
+                </div>
+                <div class="px-4 py-3 rounded-2xl bg-green-50 border border-green-100">
+                    <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-green-500">Total Hari Ini</p>
+                    <p class="text-lg font-bold text-green-900">{{ number_format(array_sum($todayHourlyTransactionSeries), 0, ',', '.') }} transaksi</p>
+                </div>
+            </div>
+            <div class="insight-chart-shell">
+                <canvas id="dailyDashboardChart"></canvas>
+            </div>
+        </section>
+
+        <aside class="space-y-5">
+            <section class="insight-revenue-card">
+                <p class="text-xs font-black uppercase tracking-[0.25em]">Ringkasan Keuangan</p>
+                <strong>Debit Rp {{ number_format($todayRevenue, 0, ',', '.') }}</strong>
+                <span class="text-sm">Debit diambil dari total transaksi masuk yang tercatat hari ini.</span>
+                <div class="mt-5 grid grid-cols-2 gap-3">
+                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
+                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Debit Hari Ini</p>
+                        <p class="text-base font-bold text-white mt-1">Rp {{ number_format($todayRevenue, 0, ',', '.') }}</p>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
+                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Kredit Hari Ini</p>
+                        <p class="text-base font-bold text-white mt-1">Rp 0</p>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
+                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Debit Bulan Ini</p>
+                        <p class="text-base font-bold text-white mt-1">Rp {{ number_format($thisMonthRevenue, 0, ',', '.') }}</p>
+                    </div>
+                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
+                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Debit Bulan Lalu</p>
+                        <p class="text-base font-bold text-white mt-1">Rp {{ number_format($lastMonthRevenue, 0, ',', '.') }}</p>
+                    </div>
+                </div>
+                <p class="text-[11px] mt-4">Kredit masih Rp 0 karena modul pengeluaran/kredit belum ada di sistem.</p>
+            </section>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-4">
+                <section class="insight-mini-card">
+                    <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Transaksi Kemarin</p>
+                    <strong>{{ number_format($yesterdayTransactions, 0, ',', '.') }}</strong>
+                    <span class="text-sm text-green-700">Total transaksi tanggal kemarin.</span>
+                </section>
+
+                <section class="insight-mini-card">
+                    <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Transaksi Bulan Ini</p>
+                    <strong>{{ number_format($thisMonthTransactions, 0, ',', '.') }}</strong>
+                    <span class="text-sm text-green-700">Akumulasi transaksi sejak awal bulan ini.</span>
+                </section>
+
+                <section class="insight-mini-card">
+                    <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Transaksi Bulan Lalu</p>
+                    <strong>{{ number_format($lastMonthTransactions, 0, ',', '.') }}</strong>
+                    <span class="text-sm text-green-700">Perbandingan total transaksi bulan sebelumnya.</span>
+                </section>
+            </div>
+        </aside>
+    </div>
+    @endif
+
+    @if(\App\Support\AccessControl::allows(Auth::user(), 'cart.access'))
     <!-- Floating Cart Button (Hanya Pembeli) -->
     <div class="floating-cart-btn" @click="cartOpen = true">
         <i class="fas fa-shopping-basket text-2xl"></i>
@@ -495,7 +609,7 @@
                                                 <div>
                                                     <p class="text-xs font-bold text-green-900">BANK BCA</p>
                                                     <p class="text-sm font-mono font-bold text-green-600" id="bank-acc">1234567890</p>
-                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. MatchaKu Store</p>
+                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. CIYA's Store</p>
                                                 </div>
                                                 <button @click="copyToClipboard('1234567890')" class="text-green-500 hover:text-green-700 p-2">
                                                     <i class="far fa-copy"></i>
@@ -510,7 +624,7 @@
                                                 <div>
                                                     <p class="text-xs font-bold text-green-900">NOMOR HP</p>
                                                     <p class="text-sm font-mono font-bold text-green-600" id="ewallet-acc">0812-3456-7890</p>
-                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. MatchaKu Admin</p>
+                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. CIYA's Admin</p>
                                                 </div>
                                                 <button @click="copyToClipboard('081234567890')" class="text-green-500 hover:text-green-700 p-2">
                                                     <i class="far fa-copy"></i>
@@ -581,6 +695,9 @@
 @endsection
 
 @push('scripts')
+    @if(in_array(Auth::user()->role, ['superadmin', 'pemilik']))
+        <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    @endif
     <script>
         // Reveal animation on scroll
         document.addEventListener('DOMContentLoaded', () => {
@@ -593,6 +710,114 @@
             }, { threshold: 0.1 });
 
             document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+            @if(in_array(Auth::user()->role, ['superadmin', 'pemilik']))
+                const dailyDashboardChart = document.getElementById('dailyDashboardChart');
+                if (dailyDashboardChart && typeof Chart !== 'undefined') {
+                    new Chart(dailyDashboardChart, {
+                        type: 'bar',
+                        data: {
+                            labels: @json($todayHourlyLabels),
+                            datasets: [
+                                {
+                                    type: 'bar',
+                                    label: 'Transaksi',
+                                    data: @json($todayHourlyTransactionSeries),
+                                    backgroundColor: 'rgba(76, 175, 80, 0.22)',
+                                    borderColor: '#4caf50',
+                                    borderWidth: 1.5,
+                                    borderRadius: 10,
+                                    yAxisID: 'y',
+                                },
+                                {
+                                    type: 'line',
+                                    label: 'Pemasukan',
+                                    data: @json($todayHourlyRevenueSeries),
+                                    borderColor: '#1b5e20',
+                                    backgroundColor: 'rgba(27, 94, 32, 0.12)',
+                                    tension: 0.35,
+                                    fill: true,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 5,
+                                    yAxisID: 'y1',
+                                }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            interaction: {
+                                mode: 'index',
+                                intersect: false,
+                            },
+                            plugins: {
+                                legend: {
+                                    position: 'top',
+                                    labels: {
+                                        usePointStyle: true,
+                                        boxWidth: 8,
+                                        color: '#285430',
+                                        font: {
+                                            weight: '700'
+                                        }
+                                    }
+                                },
+                                tooltip: {
+                                    callbacks: {
+                                        label(context) {
+                                            if (context.dataset.label === 'Pemasukan') {
+                                                return `Pemasukan: Rp ${new Intl.NumberFormat('id-ID').format(context.parsed.y || 0)}`;
+                                            }
+
+                                            return `Transaksi: ${context.parsed.y || 0}`;
+                                        }
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    grid: {
+                                        display: false
+                                    },
+                                    ticks: {
+                                        color: '#56705d',
+                                        maxRotation: 0,
+                                        autoSkip: true,
+                                        maxTicksLimit: 8
+                                    }
+                                },
+                                y: {
+                                    beginAtZero: true,
+                                    position: 'left',
+                                    ticks: {
+                                        stepSize: 1,
+                                        color: '#4caf50'
+                                    },
+                                    grid: {
+                                        color: 'rgba(123, 174, 127, 0.14)'
+                                    }
+                                },
+                                y1: {
+                                    beginAtZero: true,
+                                    position: 'right',
+                                    grid: {
+                                        drawOnChartArea: false
+                                    },
+                                    ticks: {
+                                        color: '#1b5e20',
+                                        callback(value) {
+                                            return `Rp ${new Intl.NumberFormat('id-ID', {
+                                                notation: 'compact',
+                                                compactDisplay: 'short'
+                                            }).format(value)}`;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            @endif
 
             // Initialize Photo Manager for Payment Proof
             if (typeof PhotoManager !== 'undefined') {

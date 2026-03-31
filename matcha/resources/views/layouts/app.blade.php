@@ -6,7 +6,7 @@
     <title>{{ $appName }} - @yield('title', 'Dashboard')</title> 
     
     <!-- Favicon -->
-    <link rel="icon" href="{{ asset('logo.png') }}" type="image/png">
+    <link rel="icon" href="{{ $appLogo ? asset('storage/' . $appLogo) : asset('logo.png') }}" type="image/png">
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -410,15 +410,32 @@
             </div>
  
             <!-- Navigation --> 
+            @php
+                $currentUser = auth()->user();
+                $canAccess = fn (string $permission) => $currentUser && \App\Support\AccessControl::allows($currentUser, $permission);
+                $hasSystemAccess = $canAccess('users.manage')
+                    || $canAccess('categories.manage')
+                    || $canAccess('products.manage')
+                    || $canAccess('orders.manage')
+                    || $canAccess('payments.manage')
+                    || $canAccess('stock.manage')
+                    || $canAccess('reports.view')
+                    || $canAccess('settings.manage')
+                    || $canAccess('monitoring.transactions')
+                    || $canAccess('monitoring.reports')
+                    || $canAccess('monitoring.activity');
+            @endphp
             <nav class="flex-1 space-y-4"> 
+                @if($canAccess('dashboard.view'))
                 <a href="{{ route('dashboard') }}" 
                    class="nav-item {{ request()->routeIs('dashboard') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-home text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Dashboard</span> 
                 </a> 
+                @endif
 
-                @if(auth()->check() && auth()->user()->role === 'user')
+                @if($canAccess('buyer.orders'))
                 <div class="pt-4 pb-2 px-4" x-show="sidebarOpen" x-transition>
                     <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest opacity-50">Menu Pembeli</p>
                 </div>
@@ -430,12 +447,21 @@
                 </a> 
                 @endif
 
-                @if(auth()->check() && (auth()->user()->role === 'superadmin' || auth()->user()->role === 'pemilik'))
+                @if($hasSystemAccess)
                 <div class="pt-4 pb-2 px-4" x-show="sidebarOpen" x-transition>
                     <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest opacity-50">Kontrol Sistem</p>
                 </div>
                 
-                @if(auth()->user()->role === 'superadmin')
+                @if($currentUser && $currentUser->role === 'superadmin')
+                <a href="{{ route('table-access.index') }}" 
+                   class="nav-item {{ request()->routeIs('table-access.*') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
+                   :class="!sidebarOpen && 'justify-center px-0'"> 
+                    <i class="fas fa-table text-xl"></i>
+                    <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Table Access</span> 
+                </a> 
+                @endif
+
+                @if($canAccess('users.manage'))
                 <a href="{{ route('add-account.index') }}" 
                    class="nav-item {{ request()->routeIs('add-account.*') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
@@ -444,68 +470,85 @@
                 </a> 
                 @endif
 
+                @if($canAccess('products.manage'))
                 <a href="{{ route('products.index') }}" 
                    class="nav-item {{ request()->routeIs('products.index') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-utensils text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Kelola Menu</span> 
                 </a> 
+                @endif
 
+                @if($canAccess('orders.manage'))
                 <a href="{{ route('orders.index') }}" 
                    class="nav-item {{ request()->routeIs('orders.index') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-receipt text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Kelola Pesanan</span> 
                 </a> 
+                @endif
 
+                @if($canAccess('payments.manage'))
                 <a href="{{ route('payments.index') }}" 
                    class="nav-item {{ request()->routeIs('payments.index') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-money-check-alt text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Kelola Pembayaran</span> 
                 </a> 
+                @endif
 
+                @if($canAccess('stock.manage'))
                 <a href="{{ route('stock.index') }}" 
                    class="nav-item {{ request()->routeIs('stock.index') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-boxes text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Kelola Stok</span> 
                 </a> 
+                @endif
 
+                @if($canAccess('reports.view'))
                 <a href="{{ route('reports.index') }}" 
                    class="nav-item {{ request()->routeIs('reports.index') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-chart-pie text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Lihat Laporan</span> 
                 </a> 
+                @endif
 
-                @if(auth()->user()->role === 'superadmin')
+                @if($canAccess('settings.manage'))
                 <a href="{{ route('settings.index') }}" 
                    class="nav-item {{ request()->routeIs('settings.index') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-cog text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Pengaturan APK</span> 
                 </a> 
+                @endif
 
-                <!-- Monitoring Section for Super Admin -->
+                @if($canAccess('monitoring.transactions') || $canAccess('monitoring.reports') || $canAccess('monitoring.activity'))
                 <div class="pt-4 pb-2 px-4" x-show="sidebarOpen" x-transition>
                     <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest opacity-50">Monitoring</p>
                 </div>
+                @endif
 
+                @if($canAccess('monitoring.transactions'))
                 <a href="{{ route('monitoring.transactions') }}" 
                    class="nav-item {{ request()->routeIs('monitoring.transactions') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-shopping-cart text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Transaksi Penjualan</span> 
                 </a> 
+                @endif
 
+                @if($canAccess('monitoring.reports'))
                 <a href="{{ route('monitoring.reports') }}" 
                    class="nav-item {{ request()->routeIs('monitoring.reports') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
                     <i class="fas fa-chart-line text-xl"></i>
                     <span class="font-semibold whitespace-nowrap" x-show="sidebarOpen" x-transition>Laporan Keseluruhan</span> 
                 </a> 
+                @endif
 
+                @if($canAccess('monitoring.activity'))
                 <a href="{{ route('monitoring.activity') }}" 
                    class="nav-item {{ request()->routeIs('monitoring.activity') ? 'active' : '' }} flex items-center gap-4 px-4 py-3"
                    :class="!sidebarOpen && 'justify-center px-0'"> 
@@ -609,14 +652,14 @@
 
                     <div class="text-right hidden sm:block">
                         <p class="text-[10px] text-white/80 font-bold uppercase tracking-wider">{{ Auth::user()->role }}</p>
-                        <p class="text-sm font-bold text-white">{{ Auth::user()->name }}</p>
+                        <p class="text-sm font-bold text-white">{{ Auth::user()->name ?? Auth::user()->username }}</p>
                     </div>
                     <a href="{{ route('profile.edit') }}" class="group relative">
                         <div class="w-11 h-11 rounded-full p-0.5 bg-white/20 shadow-md group-hover:scale-105 transition-transform">
                             @if(Auth::user()->avatar)
                                 <img src="{{ asset('storage/' . Auth::user()->avatar) }}" alt="Profile" class="w-full h-full rounded-full object-cover">
                             @else
-                                <img src="https://ui-avatars.com/api/?name={{ urlencode(Auth::user()->name) }}&background=FFFFFF&color=7BAE7F" alt="Profile" class="w-full h-full rounded-full object-cover">
+                                <img src="https://ui-avatars.com/api/?name={{ urlencode(Auth::user()->name ?? Auth::user()->username) }}&background=FFFFFF&color=7BAE7F" alt="Profile" class="w-full h-full rounded-full object-cover">
                             @endif
                         </div>
                         <div class="absolute -bottom-1 -right-1 w-5 h-5 bg-white rounded-full border-2 border-[#7BAE7F] flex items-center justify-center text-[10px] text-[#7BAE7F] shadow-sm">
@@ -703,9 +746,64 @@
             currentFileType: "image/jpeg",
             onComplete: null,
 
+            setOriginalSource(src, preview = this.currentPreview) {
+                if (preview && src) {
+                    preview.dataset.originalSrc = src;
+                    delete preview.dataset.cropState;
+                }
+            },
+
+            setCropState(data, preview = this.currentPreview) {
+                if (preview && data) {
+                    preview.dataset.cropState = JSON.stringify(data);
+                }
+            },
+
+            getOriginalSource(preview = this.currentPreview) {
+                if (!preview) return null;
+                return preview.dataset.originalSrc || preview.getAttribute('src');
+            },
+
+            getCropState(preview = this.currentPreview) {
+                if (!preview?.dataset.cropState) return null;
+
+                try {
+                    return JSON.parse(preview.dataset.cropState);
+                } catch (error) {
+                    console.warn('Invalid crop state:', error);
+                    return null;
+                }
+            },
+
+            openPreviewEditor(preview = this.currentPreview) {
+                const source = this.getOriginalSource(preview);
+                if (!source) return;
+
+                this.currentPreview = preview;
+                this.openCrop(source);
+            },
+
             init(inputSelector, previewSelector, options = {}) {
                 const input = document.querySelector(inputSelector);
                 if (!input) return;
+
+                const preview = document.querySelector(previewSelector);
+                if (preview) {
+                    preview.classList.add('cursor-pointer');
+                    if (preview.getAttribute('src')) {
+                        this.setOriginalSource(preview.getAttribute('src'), preview);
+                    }
+
+                    preview.addEventListener('click', () => {
+                        this.currentInput = input;
+                        this.currentPreview = preview;
+                        this.currentRatio = options.ratio || 1;
+                        this.onComplete = options.onComplete || null;
+                        this.currentFileName = input.files[0]?.name || this.currentFileName;
+                        this.currentFileType = input.files[0]?.type || this.currentFileType || 'image/jpeg';
+                        this.openPreviewEditor(preview);
+                    });
+                }
 
                 input.addEventListener('change', (e) => {
                     if (e.isProgrammatic) return; // Skip if triggered by PhotoManager itself
@@ -721,6 +819,7 @@
 
                         const reader = new FileReader();
                         reader.onload = (event) => {
+                            this.setOriginalSource(event.target.result, this.currentPreview);
                             this.openCrop(event.target.result);
                         };
                         reader.readAsDataURL(file);
@@ -743,6 +842,7 @@
             openCrop(imageSrc) {
                 const modal = document.getElementById('globalCropModal');
                 const image = document.getElementById('globalCropImage');
+                const cropState = this.getCropState();
                 image.src = imageSrc;
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
@@ -754,7 +854,12 @@
                     guides: true,
                     autoCropArea: 0.8,
                     movable: true,
-                    zoomable: true
+                    zoomable: true,
+                    ready: () => {
+                        if (cropState) {
+                            this.cropper.setData(cropState);
+                        }
+                    }
                 });
 
                 this.updateRatioButtons();
@@ -794,6 +899,9 @@
 
             applyCrop(autoSubmit = false) {
                 if (!this.cropper) return;
+
+                const cropData = this.cropper.getData(true);
+                this.setCropState(cropData);
                 
                 this.cropper.getCroppedCanvas({
                     imageSmoothingEnabled: true,
@@ -920,6 +1028,7 @@
                 const imageData = canvas.toDataURL('image/jpeg');
                 this.currentFileType = 'image/jpeg';
                 this.currentFileName = 'captured_photo.jpg';
+                this.setOriginalSource(imageData);
                 
                 this.closeCamera();
                 this.openCrop(imageData);

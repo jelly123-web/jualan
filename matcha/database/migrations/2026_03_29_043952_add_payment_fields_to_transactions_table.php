@@ -12,9 +12,17 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('transactions', function (Blueprint $table) {
-            $table->string('payment_method')->after('total_amount')->nullable();
-            $table->string('payment_status')->after('payment_method')->default('pending');
-            $table->string('payment_proof')->after('payment_status')->nullable();
+            if (!Schema::hasColumn('transactions', 'payment_method')) {
+                $table->string('payment_method')->after('total_amount')->nullable();
+            }
+
+            if (!Schema::hasColumn('transactions', 'payment_status')) {
+                $table->string('payment_status')->after('payment_method')->default('pending');
+            }
+
+            if (!Schema::hasColumn('transactions', 'payment_proof')) {
+                $table->string('payment_proof')->after('payment_status')->nullable();
+            }
         });
     }
 
@@ -24,7 +32,15 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('transactions', function (Blueprint $table) {
-            $table->dropColumn(['payment_method', 'payment_status', 'payment_proof']);
+            $columnsToDrop = array_filter([
+                Schema::hasColumn('transactions', 'payment_method') ? 'payment_method' : null,
+                Schema::hasColumn('transactions', 'payment_status') ? 'payment_status' : null,
+                Schema::hasColumn('transactions', 'payment_proof') ? 'payment_proof' : null,
+            ]);
+
+            if ($columnsToDrop) {
+                $table->dropColumn($columnsToDrop);
+            }
         });
     }
 };
