@@ -280,7 +280,19 @@
                             
                             <div class="space-y-6">
                                 @foreach($settings as $setting)
-                                    @if($setting->group === 'general' && $setting->type !== 'image' && !in_array($setting->key, ['carousel_images', 'captcha_mode', 'captcha_site_key', 'captcha_secret_key']))
+                                    @if($setting->group === 'general' && $setting->type !== 'image' && !in_array($setting->key, [
+                                        'carousel_images',
+                                        'captcha_mode',
+                                        'captcha_site_key',
+                                        'captcha_secret_key',
+                                        'pickup_location',
+                                        'bank_name',
+                                        'bank_account_number',
+                                        'bank_account_name',
+                                        'ewallet_name',
+                                        'ewallet_number',
+                                        'ewallet_account_name',
+                                    ]))
                                         <div class="form-group-cute">
                                             <label class="label-cute">{{ $setting->label }}</label>
                                             @if($setting->type === 'string' || $setting->type === 'text')
@@ -302,14 +314,46 @@
                                     <p class="text-[11px] text-gray-400 mt-2 ml-2 italic">Mode offline memakai soal penjumlahan. Mode online memakai Google reCAPTCHA.</p>
                                 </div>
 
-                                <div class="form-group-cute">
-                                    <label class="label-cute">Google reCAPTCHA Site Key</label>
-                                    <input type="text" name="settings[captcha_site_key]" class="input-cute" value="{{ $captchaSettingMap['captcha_site_key'] ?? '' }}" placeholder="Masukkan site key">
-                                </div>
+                                <div class="mt-10 pt-8 border-t-2 border-dashed border-green-100">
+                                    <h4 class="text-lg font-bold text-green-900 mb-6">Informasi Toko Untuk Checkout</h4>
 
-                                <div class="form-group-cute">
-                                    <label class="label-cute">Google reCAPTCHA Secret Key</label>
-                                    <input type="text" name="settings[captcha_secret_key]" class="input-cute" value="{{ $captchaSettingMap['captcha_secret_key'] ?? '' }}" placeholder="Masukkan secret key">
+                                    <div class="space-y-6">
+                                        <div class="form-group-cute">
+                                            <label class="label-cute">Lokasi Pickup / Ambil Sendiri</label>
+                                            <textarea name="settings[pickup_location]" class="input-cute h-28 resize-none" placeholder="Masukkan alamat toko atau lokasi tempat pembeli mengambil pesanan...">{{ old('settings.pickup_location', $settings->firstWhere('key', 'pickup_location')->value ?? '') }}</textarea>
+                                            <p class="text-[11px] text-gray-400 mt-2 ml-2 italic">Lokasi ini akan muncul saat pembeli memilih Ambil Sendiri.</p>
+                                        </div>
+
+                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                            <div class="form-group-cute">
+                                                <label class="label-cute">Nama Bank</label>
+                                                <input type="text" name="settings[bank_name]" class="input-cute" value="{{ old('settings.bank_name', $settings->firstWhere('key', 'bank_name')->value ?? '') }}" placeholder="Contoh: BCA">
+                                            </div>
+                                            <div class="form-group-cute">
+                                                <label class="label-cute">Nomor Rekening</label>
+                                                <input type="text" name="settings[bank_account_number]" class="input-cute" value="{{ old('settings.bank_account_number', $settings->firstWhere('key', 'bank_account_number')->value ?? '') }}" placeholder="Masukkan nomor rekening">
+                                            </div>
+                                            <div class="form-group-cute">
+                                                <label class="label-cute">Atas Nama Rekening</label>
+                                                <input type="text" name="settings[bank_account_name]" class="input-cute" value="{{ old('settings.bank_account_name', $settings->firstWhere('key', 'bank_account_name')->value ?? '') }}" placeholder="Masukkan nama pemilik rekening">
+                                            </div>
+                                        </div>
+
+                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                            <div class="form-group-cute">
+                                                <label class="label-cute">Nama E-Wallet</label>
+                                                <input type="text" name="settings[ewallet_name]" class="input-cute" value="{{ old('settings.ewallet_name', $settings->firstWhere('key', 'ewallet_name')->value ?? '') }}" placeholder="Contoh: GoPay / DANA / OVO">
+                                            </div>
+                                            <div class="form-group-cute">
+                                                <label class="label-cute">Nomor E-Wallet</label>
+                                                <input type="text" name="settings[ewallet_number]" class="input-cute" value="{{ old('settings.ewallet_number', $settings->firstWhere('key', 'ewallet_number')->value ?? '') }}" placeholder="Masukkan nomor e-wallet">
+                                            </div>
+                                            <div class="form-group-cute">
+                                                <label class="label-cute">Atas Nama E-Wallet</label>
+                                                <input type="text" name="settings[ewallet_account_name]" class="input-cute" value="{{ old('settings.ewallet_account_name', $settings->firstWhere('key', 'ewallet_account_name')->value ?? '') }}" placeholder="Masukkan nama akun e-wallet">
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8">

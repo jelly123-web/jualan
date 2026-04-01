@@ -7,6 +7,24 @@ use Illuminate\Http\Request;
 
 // Guest Routes
 Route::get('/', function () {
+    if (auth()->check()) {
+        $user = auth()->user();
+
+        if (\App\Support\AccessControl::allows($user, 'dashboard.view')) {
+            return redirect()->route('dashboard');
+        }
+
+        if (\App\Support\AccessControl::allows($user, 'buyer.orders')) {
+            return redirect()->route('buyer.orders');
+        }
+
+        if (\App\Support\AccessControl::allows($user, 'profile.manage')) {
+            return redirect()->route('profile.edit');
+        }
+        
+        return redirect()->route('profile.edit');
+    }
+
     return redirect()->route('login');
 });
 
@@ -34,7 +52,7 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // Protected Routes
-Route::middleware(['auth', 'verified.public'])->group(function () {
+Route::middleware(['auth'])->group(function () {
     Route::get('/dashboard', [UserController::class, 'dashboard'])->middleware('permission:dashboard.view')->name('dashboard');
     
     Route::get('/table-access', [UserController::class, 'tableAccess'])->name('table-access.index');

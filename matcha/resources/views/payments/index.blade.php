@@ -79,7 +79,7 @@
 @section('content')
     <div class="page-header reveal">
         <h2 class="page-title">Kelola <span>Pembayaran</span></h2>
-        <p class="page-subtitle">Verifikasi bukti transfer dari pelanggan</p>
+        <p class="page-subtitle">Verifikasi bukti pembayaran transfer bank dan e-wallet dari pelanggan</p>
     </div>
 
     @if(session('success'))
@@ -113,11 +113,11 @@
                     <div class="mb-6">
                         <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">Bukti Pembayaran</p>
                         @if($payment->payment_proof)
-                            <img src="{{ asset('storage/' . $payment->payment_proof) }}" class="proof-img" alt="Bukti Transfer">
+                            <img src="{{ asset('storage/' . $payment->payment_proof) }}" class="proof-img" alt="Bukti Pembayaran">
                         @else
                             <div class="proof-img flex flex-col items-center justify-center text-gray-400 gap-3">
                                 <i class="fas fa-image text-4xl opacity-20"></i>
-                                <p class="text-xs italic">Bukti transfer belum diunggah</p>
+                                <p class="text-xs italic">Bukti pembayaran belum diunggah</p>
                             </div>
                         @endif
                     </div>
@@ -158,7 +158,7 @@
                 <div class="w-20 h-20 bg-green-50 rounded-full flex items-center justify-center text-green-200 text-4xl mx-auto mb-4">
                     <i class="fas fa-wallet"></i>
                 </div>
-                <p class="text-green-600 font-medium italic">Belum ada pembayaran transfer masuk</p>
+                <p class="text-green-600 font-medium italic">Belum ada pembayaran transfer atau e-wallet masuk</p>
             </div>
         @endforelse
     </div>

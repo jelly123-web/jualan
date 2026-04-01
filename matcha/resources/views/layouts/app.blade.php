@@ -735,6 +735,33 @@
     </div>
 
     <script> 
+        document.addEventListener('DOMContentLoaded', () => {
+            const revealElements = document.querySelectorAll('.reveal');
+
+            if (!revealElements.length) {
+                return;
+            }
+
+            if (!('IntersectionObserver' in window)) {
+                revealElements.forEach((element) => element.classList.add('visible'));
+                return;
+            }
+
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach((entry) => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('visible');
+                        observer.unobserve(entry.target);
+                    }
+                });
+            }, {
+                threshold: 0.08,
+                rootMargin: '0px 0px -24px 0px',
+            });
+
+            revealElements.forEach((element) => observer.observe(element));
+        });
+
         // Photo Manager Global Object
         window.PhotoManager = {
             cropper: null,
@@ -944,7 +971,9 @@
                     if (autoSubmit) {
                         const form = this.currentInput ? this.currentInput.closest('form') : 
                                      (this.currentPreview ? this.currentPreview.closest('form') : null);
-                        if (form) {
+                        const isValidUploadForm = form && form.id !== 'logout-form' && !form.action.includes('/logout');
+
+                        if (isValidUploadForm) {
                             showToast('Sedang menyimpan...', 'success');
                             
                             // Check if we should use AJAX for settings
@@ -979,9 +1008,8 @@
                             } else {
                                 form.submit();
                             }
-                        } else {
-                            const mainForm = document.querySelector('form');
-                            if (mainForm) mainForm.submit();
+                        } else if (this.onComplete) {
+                            showToast('Foto berhasil dipakai.', 'success');
                         }
                     }
                 }, this.currentFileType);

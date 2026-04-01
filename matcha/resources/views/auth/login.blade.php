@@ -246,7 +246,7 @@
                     <input type="password" name="password" class="matcha-input" placeholder="Password" required> 
                     <i class="fas fa-lock input-icon"></i> 
                 </div> 
- 
+
                 <div class="form-options"> 
                     <div class="checkbox-wrapper"> 
                         <input type="checkbox" name="remember" id="remember" class="matcha-checkbox"> 
@@ -265,5 +265,23 @@
             </div> 
         </div> 
     </div> 
+    <script>
+        (function () {
+            fetch('/dashboard', {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'text/html,application/xhtml+xml'
+                }
+            })
+            .then((response) => {
+                if (response.ok && !response.redirected) {
+                    window.location.replace('/dashboard');
+                }
+            })
+            .catch(() => {});
+        })();
+    </script>
 </body> 
 </html>

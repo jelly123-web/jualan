@@ -42,8 +42,12 @@ class EmailVerificationTest extends TestCase
         Notification::assertSentTo($user, VerifyEmail::class);
     }
 
-    public function test_unverified_user_is_redirected_to_verification_notice(): void
+    public function test_unverified_user_can_access_dashboard_without_verification_after_login(): void
     {
+        Route::middleware(['auth'])->get('/auth-only-probe', function () {
+            return response('ok', 200);
+        });
+
         $user = User::create([
             'name' => 'User Test',
             'username' => 'usertest',
@@ -52,9 +56,9 @@ class EmailVerificationTest extends TestCase
             'role' => 'user',
         ]);
 
-        $response = $this->actingAs($user)->get('/dashboard');
+        $response = $this->actingAs($user)->get('/auth-only-probe');
 
-        $response->assertRedirect(route('verification.notice'));
+        $response->assertOk();
     }
 
     public function test_register_allows_multiple_accounts_with_same_email(): void

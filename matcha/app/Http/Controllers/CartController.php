@@ -16,6 +16,43 @@ use App\Support\AccessControl;
 
 class CartController extends Controller
 {
+    protected function resolvePostCheckoutRoute(): string
+    {
+        return route('dashboard');
+    }
+
+    protected function sendNewOrderNotificationsToOwners(Transaction $transaction, array $itemsSummary, Request $request): void
+    {
+        $recipients = User::whereIn('role', ['superadmin', 'pemilik'])->get();
+
+        if ($recipients->isEmpty()) {
+            return;
+        }
+
+        $paymentLabel = match ($request->payment_method) {
+            'cash' => 'Bayar Langsung',
+            'transfer' => 'Transfer',
+            'e-wallet' => 'E-Wallet',
+            default => $request->payment_method,
+        };
+
+        $deliveryLabel = $request->delivery_type === 'delivery' ? 'Delivery' : 'Pickup';
+        $addressInfo = $request->delivery_type === 'delivery' && $request->address
+            ? "\nAlamat: {$request->address}"
+            : '';
+        $itemsList = implode(', ', $itemsSummary);
+        $buyerName = Auth::user()->name ?? Auth::user()->username;
+
+        foreach ($recipients as $recipient) {
+            Notification::create([
+                'user_id' => $recipient->id,
+                'title' => 'Pesanan Baru!',
+                'message' => "Pembeli {$buyerName} membuat pesanan #{$transaction->invoice_number}.\nTotal: Rp " . number_format($transaction->total_amount, 0, ',', '.') . "\nPembayaran: {$paymentLabel}\nPengiriman: {$deliveryLabel}{$addressInfo}\nProduk: {$itemsList}",
+                'type' => 'order',
+            ]);
+        }
+    }
+
     protected function ensurePermission(string $permissionKey): void
     {
         if (!AccessControl::allows(Auth::user(), $permissionKey)) {
@@ -184,32 +221,32 @@ class CartController extends Controller
 
             session()->forget('cart');
             
-            // Notifikasi untuk role manajemen
-            $admins = User::whereIn('role', ['superadmin', 'pemilik', 'admin', 'manager'])->get();
-            $paymentLabel = $request->payment_method === 'cash' ? 'Tunai' : ($request->payment_method === 'transfer' ? 'Transfer Bank' : 'E-Wallet');
-            $deliveryLabel = $request->delivery_type === 'delivery' ? 'Antar ke Lokasi' : 'Ambil Sendiri';
-            $addressInfo = $request->delivery_type === 'delivery' ? "\nAlamat: " . $request->address : "";
-            $itemsList = implode(", ", $itemsSummary);
-
-            foreach ($admins as $admin) {
-                Notification::create([
-                    'user_id' => $admin->id,
-                    'title' => 'Pesanan Baru!',
-                    'message' => "Ada pesanan baru #{$invoiceNumber} dari " . (Auth::user()->name ?? Auth::user()->username) . ".\nTotal: Rp " . number_format($totalAmount, 0, ',', '.') . " (" . $paymentLabel . ")\nMetode: " . $deliveryLabel . $addressInfo . "\nMenu: " . $itemsList,
-                    'type' => 'order'
-                ]);
-            }
+            $this->sendNewOrderNotificationsToOwners($transaction, $itemsSummary, $request);
 
             DB::commit();
 
             if ($request->ajax()) {
+                $statusLabel = match ($transaction->status) {
+                    'diproses' => 'Diproses',
+                    'completed' => 'Selesai',
+                    'cancelled' => 'Dibatalkan',
+                    default => 'Menunggu',
+                };
+
                 return response()->json([
                     'success' => 'Pesanan berhasil dibuat!',
-                    'redirect' => route('dashboard')
+                    'redirect' => $this->resolvePostCheckoutRoute(),
+                    'order' => [
+                        'invoice_number' => $transaction->invoice_number,
+                        'status' => $transaction->status,
+                        'status_label' => $statusLabel,
+                        'total_amount' => $transaction->total_amount,
+                        'items_count' => count($cart),
+                    ],
                 ]);
             }
 
-            return redirect()->route('dashboard')->with('success', 'Pesanan berhasil dibuat! Silakan tunggu konfirmasi.');
+            return redirect()->to($this->resolvePostCheckoutRoute())->with('success', 'Pesanan berhasil dibuat! Silakan tunggu konfirmasi.');
         } catch (\Exception $e) {
             DB::rollback();
             if ($request->ajax()) {

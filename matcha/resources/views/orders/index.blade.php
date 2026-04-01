@@ -63,6 +63,7 @@
 
     .status-pending { background: #FFF3E0; color: #E65100; }
     .status-diproses { background: #E3F2FD; color: #1565C0; }
+    .status-dimasak { background: #F3E5F5; color: #7B1FA2; }
     .status-completed { background: #E8F5E9; color: #2E7D32; }
     .status-cancelled { background: #FFEBEE; color: #C62828; }
 
@@ -154,9 +155,10 @@
                             <form action="{{ route('orders.update-status', $order->id) }}" method="POST" class="grid grid-cols-2 gap-2">
                                 @csrf
                                 <button type="submit" name="status" value="diproses" class="p-2.5 rounded-xl text-[10px] font-black uppercase transition-all {{ $order->status === 'diproses' ? 'bg-blue-500 text-white shadow-md' : 'bg-white text-blue-500 border border-blue-50 hover:bg-blue-50' }}">PROSES</button>
+                                <button type="submit" name="status" value="dimasak" class="p-2.5 rounded-xl text-[10px] font-black uppercase transition-all {{ $order->status === 'dimasak' ? 'bg-purple-500 text-white shadow-md' : 'bg-white text-purple-500 border border-purple-50 hover:bg-purple-50' }}">MASAK</button>
                                 <button type="submit" name="status" value="completed" class="p-2.5 rounded-xl text-[10px] font-black uppercase transition-all {{ $order->status === 'completed' ? 'bg-green-600 text-white shadow-md' : 'bg-white text-green-600 border border-green-50 hover:bg-green-50' }}">SELESAI</button>
                                 <button type="submit" name="status" value="pending" class="p-2.5 rounded-xl text-[10px] font-black uppercase transition-all {{ $order->status === 'pending' ? 'bg-yellow-500 text-white shadow-md' : 'bg-white text-yellow-500 border border-yellow-50 hover:bg-yellow-50' }}">PENDING</button>
-                                <button type="submit" name="status" value="cancelled" class="p-2.5 rounded-xl text-[10px] font-black uppercase transition-all {{ $order->status === 'cancelled' ? 'bg-red-500 text-white shadow-md' : 'bg-white text-red-500 border border-red-50 hover:bg-red-50' }}">BATAL</button>
+                                <button type="submit" name="status" value="cancelled" class="p-2.5 rounded-xl text-[20px] col-span-2 font-black uppercase transition-all {{ $order->status === 'cancelled' ? 'bg-red-500 text-white shadow-md' : 'bg-white text-red-500 border border-red-50 hover:bg-red-50' }}">BATAL</button>
                             </form>
                         </div>
                     </div>

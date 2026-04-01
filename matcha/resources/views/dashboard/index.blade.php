@@ -170,13 +170,14 @@
 @endpush
 
 @section('content')
-<div x-data="{ 
+<div id="dashboard-root" x-data="{ 
     cartOpen: false, 
     checkoutStep: 1, 
     paymentMethod: 'cash',
     deliveryType: 'pickup',
     address: '',
     isProcessing: false,
+    recentOrder: null,
     cart: {{ json_encode(session('cart', [])) }},
     get cartTotal() {
         return Object.values(this.cart).reduce((t, item) => t + (item.price * item.quantity), 0);
@@ -190,6 +191,15 @@
         });
     }
 }" @cart-updated.window="cart = $event.detail.cart">
+    @php
+        $pickupLocation = $storeConfig['pickup_location'] ?? 'Lokasi pickup belum diatur.';
+        $bankName = $storeConfig['bank_name'] ?? 'Bank belum diatur';
+        $bankAccountNumber = $storeConfig['bank_account_number'] ?? '-';
+        $bankAccountName = $storeConfig['bank_account_name'] ?? 'Nama rekening belum diatur';
+        $ewalletName = $storeConfig['ewallet_name'] ?? 'E-Wallet belum diatur';
+        $ewalletNumber = $storeConfig['ewallet_number'] ?? '-';
+        $ewalletAccountName = $storeConfig['ewallet_account_name'] ?? 'Nama akun belum diatur';
+    @endphp
 
     <!-- Welcome Header -->
     <div class="mb-8 reveal"> 
@@ -199,6 +209,33 @@
             <p class="text-green-700 font-bold mt-2">Mau minum Matcha apa hari ini?</p>
         @endif
     </div>
+
+    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders'))
+    <div x-show="recentOrder" x-cloak class="mb-10 reveal">
+        <h3 class="font-display text-2xl font-bold text-green-900 mb-6 flex items-center gap-3">
+            <i class="fas fa-bell-concierge text-green-600"></i>
+            Pesanan Baru Saja Dibuat
+        </h3>
+        <div class="order-status-card border-2 border-green-200 bg-green-50/70">
+            <div class="w-12 h-12 bg-white rounded-xl flex items-center justify-center text-green-600">
+                <i class="fas fa-receipt"></i>
+            </div>
+            <div class="flex-1">
+                <div class="flex justify-between items-start gap-3">
+                    <div>
+                        <h4 class="font-bold text-green-900 text-sm" x-text="'#' + recentOrder.invoice_number"></h4>
+                        <p class="text-[10px] text-gray-400 font-bold uppercase" x-text="recentOrder.items_count + ' Produk • Rp ' + Number(recentOrder.total_amount).toLocaleString('id-ID')"></p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="status-dot" :class="recentOrder.status === 'diproses' ? 'bg-blue-400' : 'bg-orange-400'"></div>
+                        <span class="text-[10px] font-bold uppercase" :class="recentOrder.status === 'diproses' ? 'text-blue-500' : 'text-orange-500'" x-text="recentOrder.status_label"></span>
+                    </div>
+                </div>
+                <p class="text-xs text-green-700 font-semibold mt-3">Pesanan kamu sudah masuk. Status akan tampil di dashboard ini tanpa perlu login ulang.</p>
+            </div>
+        </div>
+    </div>
+    @endif
 
     @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders') && count($activeOrders) > 0)
     <div class="mb-10 reveal">
@@ -564,6 +601,15 @@
                                               class="w-full p-4 rounded-2xl border-2 border-green-100 focus:border-green-400 focus:ring-0 text-sm transition-all bg-white"
                                               rows="3"></textarea>
                                 </div>
+
+                                <div x-show="deliveryType === 'pickup'"
+                                     x-transition:enter="transition ease-out duration-300"
+                                     x-transition:enter-start="opacity-0 -translate-y-2"
+                                     x-transition:enter-end="opacity-100 translate-y-0"
+                                     class="mt-4 p-4 rounded-2xl bg-green-50/60 border-2 border-green-100">
+                                    <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest mb-2">Lokasi Ambil Sendiri</p>
+                                    <p class="text-sm font-semibold text-green-900 leading-6">{{ $pickupLocation }}</p>
+                                </div>
                             </div>
 
                             <div class="pt-6 border-t-2 border-dashed border-green-50">
@@ -607,11 +653,11 @@
                                             <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest">Tujuan Transfer Bank:</p>
                                             <div class="flex items-center justify-between bg-white p-3 rounded-xl shadow-sm border border-green-50">
                                                 <div>
-                                                    <p class="text-xs font-bold text-green-900">BANK BCA</p>
-                                                    <p class="text-sm font-mono font-bold text-green-600" id="bank-acc">1234567890</p>
-                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. CIYA's Store</p>
+                                                    <p class="text-xs font-bold text-green-900">{{ $bankName }}</p>
+                                                    <p class="text-sm font-mono font-bold text-green-600" id="bank-acc">{{ $bankAccountNumber }}</p>
+                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. {{ $bankAccountName }}</p>
                                                 </div>
-                                                <button @click="copyToClipboard('1234567890')" class="text-green-500 hover:text-green-700 p-2">
+                                                <button @click="copyToClipboard('{{ $bankAccountNumber }}')" class="text-green-500 hover:text-green-700 p-2">
                                                     <i class="far fa-copy"></i>
                                                 </button>
                                             </div>
@@ -619,14 +665,14 @@
                                     </template>
                                     <template x-if="paymentMethod === 'e-wallet'">
                                         <div class="space-y-3">
-                                            <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest">Tujuan E-Wallet (DANA/OVO/GOPAY):</p>
+                                            <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest">Tujuan E-Wallet:</p>
                                             <div class="flex items-center justify-between bg-white p-3 rounded-xl shadow-sm border border-green-50">
                                                 <div>
-                                                    <p class="text-xs font-bold text-green-900">NOMOR HP</p>
-                                                    <p class="text-sm font-mono font-bold text-green-600" id="ewallet-acc">0812-3456-7890</p>
-                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. CIYA's Admin</p>
+                                                    <p class="text-xs font-bold text-green-900">{{ $ewalletName }}</p>
+                                                    <p class="text-sm font-mono font-bold text-green-600" id="ewallet-acc">{{ $ewalletNumber }}</p>
+                                                    <p class="text-[9px] text-gray-400 font-medium uppercase">A.N. {{ $ewalletAccountName }}</p>
                                                 </div>
-                                                <button @click="copyToClipboard('081234567890')" class="text-green-500 hover:text-green-700 p-2">
+                                                <button @click="copyToClipboard('{{ $ewalletNumber }}')" class="text-green-500 hover:text-green-700 p-2">
                                                     <i class="far fa-copy"></i>
                                                 </button>
                                             </div>
@@ -637,7 +683,7 @@
                                 <p class="text-xs font-bold text-green-900 mb-3">Upload Bukti Bayar</p>
                                 <div class="relative group">
                                     <input type="file" id="dashboard_payment_proof" class="hidden" accept="image/*">
-                                    <div class="flex gap-2">
+                                    <div id="dashboard-proof-actions" class="flex gap-2">
                                         <label for="dashboard_payment_proof" class="flex-1 py-8 border-2 border-dashed border-green-200 rounded-2xl bg-green-50/30 flex flex-col items-center justify-center gap-2 cursor-pointer hover:bg-green-50 transition-all">
                                             <i class="fas fa-cloud-upload-alt text-2xl text-green-300"></i>
                                             <span class="text-[10px] font-bold text-green-700 uppercase">Pilih Foto</span>
@@ -647,9 +693,15 @@
                                             <span class="text-[10px] font-bold text-green-700 uppercase">Kamera</span>
                                         </button>
                                     </div>
-                                    <div id="dashboard-proof-preview-container" class="hidden mt-4 relative">
-                                        <img id="dashboard-proof-preview" src="#" class="w-full rounded-2xl border-2 border-white shadow-md">
-                                        <button type="button" @click="resetProof()" class="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center shadow-lg"><i class="fas fa-times"></i></button>
+                                    <div id="dashboard-proof-preview-container" class="hidden mt-4">
+                                        <p class="text-[10px] font-bold text-green-700 uppercase tracking-widest mb-2">Preview Bukti Yang Dipilih</p>
+                                        <div class="relative inline-block w-full">
+                                            <img id="dashboard-proof-preview" src="#" class="block w-full max-w-[240px] rounded-2xl border-2 border-white shadow-md object-cover">
+                                            <button type="button" onclick="resetProof()" class="absolute -top-3 -right-3 w-9 h-9 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center shadow-lg border-2 border-white" aria-label="Hapus foto bukti bayar">
+                                                <i class="fas fa-times text-sm"></i>
+                                            </button>
+                                        </div>
+                                        <p class="mt-3 text-[11px] text-gray-500">Kalau fotonya salah, tekan tanda X untuk hapus lalu pilih ulang.</p>
                                     </div>
                                 </div>
                             </div>
@@ -658,14 +710,14 @@
                 </div>
 
                 <!-- Footer Sidebar (Total & Button) -->
-                <div class="p-6 border-t-2 border-green-50 bg-green-50/30">
+                <div class="relative z-10 p-6 border-t-2 border-green-50 bg-green-50/30">
                     <div class="flex justify-between items-center mb-6">
                         <span class="font-bold text-green-900">Total</span>
                         <span class="text-2xl font-bold text-green-700" x-text="'Rp ' + cartTotal.toLocaleString('id-ID')"></span>
                     </div>
                     
                     <template x-if="checkoutStep === 1">
-                        <button @click="checkoutStep = 2" 
+                        <button type="button" @click.prevent="checkoutStep = 2" 
                                 :disabled="cartCount === 0"
                                 class="w-full py-4 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white font-bold rounded-2xl shadow-lg transition-all flex items-center justify-center gap-3">
                             Lanjut Pembayaran <i class="fas fa-arrow-right"></i>
@@ -674,10 +726,10 @@
                     
                     <template x-if="checkoutStep === 2">
                         <div class="flex gap-3">
-                            <button @click="checkoutStep = 1" :disabled="isProcessing" class="w-14 h-14 rounded-2xl bg-white border-2 border-green-100 text-green-600 flex items-center justify-center shadow-sm"><i class="fas fa-arrow-left"></i></button>
-                            <button @click="processDashboardCheckout()" 
+                            <button type="button" @click.prevent="checkoutStep = 1" :disabled="isProcessing" class="w-14 h-14 rounded-2xl bg-white border-2 border-green-100 text-green-600 flex items-center justify-center shadow-sm"><i class="fas fa-arrow-left"></i></button>
+                            <button id="dashboard_checkout_btn" type="button" onclick="processDashboardCheckout(event)" @click.prevent.stop="processDashboardCheckout($event)" 
                                     :disabled="isProcessing"
-                                    class="flex-1 py-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-2xl shadow-lg transition-all flex items-center justify-center gap-3">
+                                    class="relative z-10 pointer-events-auto flex-1 py-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-2xl shadow-lg transition-all flex items-center justify-center gap-3">
                                 <span x-show="!isProcessing">Pesan Sekarang <i class="fas fa-check-circle"></i></span>
                                 <span x-show="isProcessing"><i class="fas fa-spinner fa-spin mr-2"></i> Memproses...</span>
                             </button>
@@ -819,17 +871,19 @@
                 }
             @endif
 
-            // Initialize Photo Manager for Payment Proof
-            if (typeof PhotoManager !== 'undefined') {
-                PhotoManager.init('#dashboard_payment_proof', '#dashboard-proof-preview', {
-                    ratio: 3/4, // Bukti bayar biasanya vertikal
-                    cameraBtnSelector: '#dashboard_camera_btn',
-                    onComplete: (blob) => {
-                        // After crop, make sure Alpine.js knows about the preview
-                        document.getElementById('dashboard-proof-preview-container').classList.remove('hidden');
-                    }
-                });
-            }
+            initializeDashboardProofUploader();
+
+            const dashboardCheckoutObserver = new MutationObserver(() => {
+                initializeDashboardProofUploader();
+                initializeDashboardCheckoutButton();
+            });
+
+            dashboardCheckoutObserver.observe(document.body, {
+                childList: true,
+                subtree: true
+            });
+
+            initializeDashboardCheckoutButton();
         });
 
         // Toast Function
@@ -927,15 +981,93 @@
             } catch (error) { showToast('Gagal hapus', 'error'); }
         }
 
-        function resetProof() {
-            document.getElementById('dashboard_payment_proof').value = "";
-            document.getElementById('dashboard-proof-preview-container').classList.add('hidden');
-            // Show both Choose and Camera buttons
-            document.querySelector('label[for="dashboard_payment_proof"]').closest('.flex').classList.remove('hidden');
+        function initializeDashboardProofUploader() {
+            const dashboardProofInput = document.getElementById('dashboard_payment_proof');
+            if (!dashboardProofInput || dashboardProofInput.dataset.previewReady === 'true') return;
+
+            dashboardProofInput.dataset.previewReady = 'true';
+
+            dashboardProofInput.addEventListener('change', (event) => {
+                const selectedFile = event.target.files[0];
+                if (selectedFile) {
+                    showDashboardProofPreview(selectedFile);
+                }
+            });
+
+            if (typeof PhotoManager !== 'undefined') {
+                PhotoManager.init('#dashboard_payment_proof', '#dashboard-proof-preview', {
+                    ratio: 3/4,
+                    cameraBtnSelector: '#dashboard_camera_btn',
+                    onComplete: (blob) => {
+                        if (blob) {
+                            showDashboardProofPreview(blob);
+                        }
+                    }
+                });
+            }
         }
 
-        async function processDashboardCheckout() {
-            const alpine = Alpine.find(document.querySelector('[x-data]'));
+        function initializeDashboardCheckoutButton() {
+            const checkoutButton = document.getElementById('dashboard_checkout_btn');
+            if (!checkoutButton || checkoutButton.dataset.clickReady === 'true') return;
+
+            checkoutButton.dataset.clickReady = 'true';
+            checkoutButton.addEventListener('click', processDashboardCheckout);
+        }
+
+        function showDashboardProofPreview(file) {
+            const preview = document.getElementById('dashboard-proof-preview');
+            const container = document.getElementById('dashboard-proof-preview-container');
+
+            if (!preview || !container || !file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                preview.src = event.target.result;
+                container.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function resetProof() {
+            document.getElementById('dashboard_payment_proof').value = "";
+            document.getElementById('dashboard-proof-preview').src = "#";
+            document.getElementById('dashboard-proof-preview-container').classList.add('hidden');
+            document.getElementById('dashboard-proof-actions').classList.remove('hidden');
+        }
+
+        function getDashboardState() {
+            const root = document.getElementById('dashboard-root');
+            if (!root) return null;
+
+            if (window.Alpine && typeof Alpine.$data === 'function') {
+                try {
+                    return Alpine.$data(root);
+                } catch (error) {}
+            }
+
+            if (root._x_dataStack && root._x_dataStack[0]) {
+                return root._x_dataStack[0];
+            }
+
+            if (root.__x && root.__x.$data) {
+                return root.__x.$data;
+            }
+
+            return null;
+        }
+
+        async function processDashboardCheckout(event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+
+            const alpine = getDashboardState();
+            if (!alpine) {
+                showToast('State dashboard tidak ditemukan.', 'error');
+                return;
+            }
             const method = alpine.paymentMethod;
             const deliveryType = alpine.deliveryType;
             const address = alpine.address;
@@ -963,8 +1095,18 @@
                 const response = await fetch('/checkout', {
                     method: 'POST',
                     body: formData,
-                    headers: { 'Accept': 'application/json' }
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    credentials: 'same-origin',
+                    redirect: 'follow'
                 });
+                const contentType = response.headers.get('content-type') || '';
+
+                if (!contentType.includes('application/json')) {
+                    throw new Error('Server tidak mengembalikan respons JSON.');
+                }
 
                 const data = await response.json();
 
@@ -976,21 +1118,29 @@
                     alpine.cartOpen = false;
                     alpine.checkoutStep = 1;
                     alpine.isProcessing = false;
-                    
-                    // Refresh halaman untuk memperbarui daftar "Pesanan Berlangsung"
-                    setTimeout(() => location.reload(), 500);
+                    alpine.paymentMethod = 'cash';
+                    alpine.deliveryType = 'pickup';
+                    alpine.address = '';
+                    alpine.recentOrder = data.order || null;
+                    resetProof();
                 } else {
+                    if (response.status === 401 || response.status === 419) {
+                        showToast(data.message || 'Sesi login habis. Refresh dashboard lalu login lagi.', 'error');
+                        alpine.isProcessing = false;
+                        return;
+                    }
+
                     // Tampilkan error spesifik jika ada
                     if (data.errors) {
                         const firstError = Object.values(data.errors)[0][0];
                         showToast(firstError, 'error');
                     } else {
-                        showToast(data.message || 'Gagal checkout', 'error');
+                        showToast(data.error || data.message || 'Gagal checkout', 'error');
                     }
                     alpine.isProcessing = false;
                 }
             } catch (error) {
-                showToast('Kesalahan sistem', 'error');
+                showToast(error.message || 'Kesalahan sistem', 'error');
                 alpine.isProcessing = false;
             }
         }
@@ -998,7 +1148,8 @@
         async function buyNow(productId) {
             // Langsung tambah ke keranjang dan buka sidebar di step 2
             await addToCart(productId);
-            const alpine = Alpine.find(document.querySelector('[x-data]'));
+            const alpine = getDashboardState();
+            if (!alpine) return;
             alpine.cartOpen = true;
             alpine.checkoutStep = 2;
         }

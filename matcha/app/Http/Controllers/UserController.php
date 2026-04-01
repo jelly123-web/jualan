@@ -35,6 +35,15 @@ class UserController extends Controller
     protected array $managementRoles = ['superadmin', 'pemilik', 'admin', 'manager'];
     protected array $verificationBypassRoles = ['superadmin', 'pemilik', 'admin'];
 
+    protected function noCacheView(string $view, array $data = [])
+    {
+        return response()
+            ->view($view, $data)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', 'Fri, 01 Jan 1990 00:00:00 GMT');
+    }
+
     protected function ensureSuperadmin()
     {
         if (Auth::user()->role !== 'superadmin') {
@@ -227,17 +236,25 @@ class UserController extends Controller
 
     public function showLogin()
     {
-        return view('auth.login');
+        if (Auth::check()) {
+            return redirect()->to($this->resolveLandingRoute(Auth::user()));
+        }
+
+        return $this->noCacheView('auth.login');
     }
 
     public function showRegister(Request $request)
     {
-        return view('auth.register', $this->getRegisterCaptchaViewData($request));
+        if (Auth::check()) {
+            return redirect()->to($this->resolveLandingRoute(Auth::user()));
+        }
+
+        return $this->noCacheView('auth.register', $this->getRegisterCaptchaViewData($request));
     }
 
     public function showForgotPassword()
     {
-        return view('auth.forgot-password');
+        return $this->noCacheView('auth.forgot-password');
     }
 
     public function startPasswordReset(Request $request)
@@ -395,7 +412,20 @@ class UserController extends Controller
             'password' => 'required',
         ]);
 
-        if (Auth::attempt($credentials, $request->remember)) {
+        $identity = $request->username;
+        // Paksa persistent login agar user tetap terautentikasi saat lanjut checkout/dashboard.
+        $remember = true;
+
+        // Coba login dengan username
+        $authByUsername = Auth::attempt(['username' => $identity, 'password' => $request->password], $remember);
+        
+        // Jika gagal, coba login dengan email
+        $authByEmail = false;
+        if (!$authByUsername) {
+            $authByEmail = Auth::attempt(['email' => $identity, 'password' => $request->password], $remember);
+        }
+
+        if ($authByUsername || $authByEmail) {
             $request->session()->regenerate();
             
             $user = Auth::user();
@@ -409,14 +439,10 @@ class UserController extends Controller
                 'user_agent' => $request->header('User-Agent'),
             ]);
 
-            if ($this->requiresEmailVerification($user) && !$user->hasVerifiedEmail()) {
-                return redirect()->route('verification.notice');
-            }
-
             return redirect()->to($this->resolveLandingRoute($user));
         }
 
-        return back()->with('error', 'Username atau password salah!');
+        return back()->with('error', 'Username/Email atau password salah!');
     }
 
     public function register(Request $request)
@@ -551,6 +577,16 @@ class UserController extends Controller
                 ->get();
         }
 
+        $storeConfig = [
+            'pickup_location' => Setting::where('key', 'pickup_location')->value('value') ?: 'Lokasi pickup belum diatur.',
+            'bank_name' => Setting::where('key', 'bank_name')->value('value') ?: 'Bank belum diatur',
+            'bank_account_number' => Setting::where('key', 'bank_account_number')->value('value') ?: '-',
+            'bank_account_name' => Setting::where('key', 'bank_account_name')->value('value') ?: 'Nama rekening belum diatur',
+            'ewallet_name' => Setting::where('key', 'ewallet_name')->value('value') ?: 'E-Wallet belum diatur',
+            'ewallet_number' => Setting::where('key', 'ewallet_number')->value('value') ?: '-',
+            'ewallet_account_name' => Setting::where('key', 'ewallet_account_name')->value('value') ?: 'Nama akun belum diatur',
+        ];
+
         return view('dashboard.index', compact(
             'products',
             'todayRevenue',
@@ -565,7 +601,8 @@ class UserController extends Controller
             'lastMonthRevenue',
             'todayHourlyLabels',
             'todayHourlyTransactionSeries',
-            'todayHourlyRevenueSeries'
+            'todayHourlyRevenueSeries',
+            'storeConfig'
         ));
     }
 
@@ -816,17 +853,27 @@ class UserController extends Controller
         $this->ensurePermission('orders.manage');
         
         $request->validate([
-            'status' => 'required|in:pending,diproses,completed,cancelled'
+            'status' => 'required|in:pending,diproses,dimasak,completed,cancelled'
         ]);
 
         $oldStatus = $transaction->status;
         $transaction->update(['status' => $request->status]);
 
+        $statusLabelMap = [
+            'pending' => 'Menunggu',
+            'diproses' => 'Diproses',
+            'dimasak' => 'Sedang Dimasak',
+            'completed' => 'Selesai',
+            'cancelled' => 'Dibatalkan',
+        ];
+
+        $statusLabel = $statusLabelMap[$request->status] ?? strtoupper($request->status);
+
         // Notifikasi untuk Pembeli
         Notification::create([
             'user_id' => $transaction->user_id,
             'title' => 'Update Pesanan',
-            'message' => "Pesanan #{$transaction->invoice_number} kamu sekarang berstatus: " . strtoupper($request->status),
+            'message' => "Pesanan #{$transaction->invoice_number} kamu sekarang berstatus: " . $statusLabel,
             'type' => 'order'
         ]);
 
@@ -845,7 +892,7 @@ class UserController extends Controller
     public function payments()
     {
         $this->ensurePermission('payments.manage');
-        $payments = Transaction::where('payment_method', 'transfer')
+        $payments = Transaction::whereIn('payment_method', ['transfer', 'e-wallet'])
             ->with('user')
             ->latest()
             ->get();
