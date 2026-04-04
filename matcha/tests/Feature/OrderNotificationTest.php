@@ -7,6 +7,7 @@ use App\Models\Notification;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class OrderNotificationTest extends TestCase
@@ -74,8 +75,9 @@ class OrderNotificationTest extends TestCase
                 ],
             ])
             ->post(route('cart.process-checkout'), [
-                'payment_method' => 'cash',
+                'payment_method' => 'transfer',
                 'delivery_type' => 'pickup',
+                'payment_proof' => UploadedFile::fake()->image('payment-proof.jpg'),
             ]);
 
         $response->assertRedirect(route('dashboard'));

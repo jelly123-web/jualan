@@ -10,12 +10,69 @@ use App\Models\ActivityLog;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Mail;
 use App\Models\Notification;
 use App\Models\User;
 use App\Support\AccessControl;
 
 class CartController extends Controller
 {
+    protected function statusLabel(string $status): string
+    {
+        return match ($status) {
+            'pending' => 'Menunggu Pembayaran',
+            'diproses' => 'Diproses',
+            'dimasak' => 'Sedang Dimasak',
+            'completed' => 'Selesai',
+            'cancelled' => 'Dibatalkan',
+            default => ucfirst($status),
+        };
+    }
+
+    protected function paymentStatusLabel(?string $paymentStatus, string $orderStatus): string
+    {
+        if (in_array($orderStatus, ['diproses', 'dimasak', 'completed'], true)) {
+            return 'Sudah Dibayar';
+        }
+
+        return match ($paymentStatus) {
+            'confirmed' => 'Sudah Dibayar',
+            'rejected' => 'Pembayaran Ditolak',
+            default => 'Belum / Menunggu Verifikasi',
+        };
+    }
+
+    protected function serializeBuyerOrder(Transaction $order): array
+    {
+        $items = $order->items ?? collect();
+
+        return [
+            'id' => $order->id,
+            'invoice_number' => $order->invoice_number,
+            'status' => $order->status,
+            'status_label' => $this->statusLabel($order->status),
+            'total_amount' => (float) $order->total_amount,
+            'items_count' => $items->count(),
+            'total_qty' => $items->sum('quantity'),
+            'payment_method' => $order->payment_method,
+            'payment_status' => $order->payment_status,
+            'payment_status_label' => $this->paymentStatusLabel($order->payment_status, $order->status),
+            'delivery_type' => $order->delivery_type,
+            'address' => $order->address,
+            'created_at' => optional($order->created_at)->toIso8601String(),
+            'created_at_label' => optional($order->created_at)->format('d M Y, H:i'),
+            'items' => $items->map(function ($item) {
+                return [
+                    'id' => $item->id,
+                    'name' => $item->product?->name ?? 'Produk tidak tersedia',
+                    'quantity' => (int) $item->quantity,
+                    'price' => (float) $item->price,
+                    'subtotal' => (float) $item->subtotal,
+                ];
+            })->values()->all(),
+        ];
+    }
+
     protected function resolvePostCheckoutRoute(): string
     {
         return route('dashboard');
@@ -50,7 +107,23 @@ class CartController extends Controller
                 'message' => "Pembeli {$buyerName} membuat pesanan #{$transaction->invoice_number}.\nTotal: Rp " . number_format($transaction->total_amount, 0, ',', '.') . "\nPembayaran: {$paymentLabel}\nPengiriman: {$deliveryLabel}{$addressInfo}\nProduk: {$itemsList}",
                 'type' => 'order',
             ]);
+            $this->sendOwnerEmail($recipient, $transaction, $paymentLabel, $deliveryLabel, $addressInfo, $itemsList);
         }
+    }
+
+    protected function sendOwnerEmail(User $owner, Transaction $transaction, string $paymentLabel, string $deliveryLabel, string $addressInfo, string $itemsList): void
+    {
+        if (!$owner->email) {
+            return;
+        }
+
+        $buyerName = Auth::user()->name ?? Auth::user()->username;
+        $subject = "Pesanan Baru #{$transaction->invoice_number}";
+        $body = "Halo {$owner->name},\n\nPembeli {$buyerName} telah membuat pesanan baru.\nNomor invoice: {$transaction->invoice_number}\nTotal: Rp " . number_format($transaction->total_amount, 0, ',', '.') . "\nPembayaran: {$paymentLabel}\nPengiriman: {$deliveryLabel}{$addressInfo}\nProduk: {$itemsList}\n\nSilakan cek dashboard untuk detail lebih lanjut.";
+
+        Mail::raw($body, function ($message) use ($owner, $subject) {
+            $message->to($owner->email)->subject($subject);
+        });
     }
 
     protected function ensurePermission(string $permissionKey): void
@@ -99,6 +172,32 @@ class CartController extends Controller
             'success' => 'Berhasil ditambahkan ke keranjang!',
             'cart' => $cart,
             'cart_count' => count($cart)
+        ]);
+    }
+
+    public function buyNow(Request $request, Product $product)
+    {
+        $this->ensurePermission('cart.access');
+
+        if (!$product->is_available || $product->stock <= 0) {
+            return response()->json(['error' => 'Maaf, stok habis!'], 400);
+        }
+
+        $cart = [
+            $product->id => [
+                'name' => $product->name,
+                'quantity' => 1,
+                'price' => $product->price,
+                'image' => $product->image,
+            ],
+        ];
+
+        session()->put('cart', $cart);
+
+        return response()->json([
+            'success' => 'Pesanan langsung dibuka.',
+            'cart' => $cart,
+            'cart_count' => 1,
         ]);
     }
 
@@ -151,10 +250,10 @@ class CartController extends Controller
     {
         $this->ensurePermission('cart.access');
         $request->validate([
-            'payment_method' => 'required|in:cash,transfer,e-wallet',
+            'payment_method' => 'required|in:transfer,e-wallet',
             'delivery_type' => 'required|in:pickup,delivery',
             'address' => 'required_if:delivery_type,delivery|nullable|string|min:5',
-            'payment_proof' => 'required_if:payment_method,transfer,e-wallet|image|mimes:jpeg,png,jpg|max:2048',
+            'payment_proof' => 'required|image|mimes:jpeg,png,jpg|max:2048',
         ]);
 
         $cart = session()->get('cart');
@@ -185,7 +284,7 @@ class CartController extends Controller
                 'pay_amount' => $totalAmount,
                 'change_amount' => 0,
                 'payment_method' => $request->payment_method,
-                'payment_status' => $request->payment_method === 'cash' ? 'confirmed' : 'pending',
+                'payment_status' => 'pending',
                 'payment_proof' => $imagePath,
                 'delivery_type' => $request->delivery_type,
                 'address' => $request->delivery_type === 'delivery' ? $request->address : null,
@@ -261,5 +360,37 @@ class CartController extends Controller
         $this->ensurePermission('buyer.orders');
         $orders = Transaction::where('user_id', Auth::id())->with('items.product')->latest()->get();
         return view('cart.history', compact('orders'));
+    }
+
+    public function buyerOrdersLive()
+    {
+        $this->ensurePermission('buyer.orders');
+
+        $orders = Transaction::where('user_id', Auth::id())
+            ->with('items.product')
+            ->latest()
+            ->get();
+
+        $activeOrders = $orders
+            ->whereIn('status', ['pending', 'diproses', 'dimasak'])
+            ->values()
+            ->map(fn ($order) => $this->serializeBuyerOrder($order))
+            ->values();
+
+        $completedOrders = $orders
+            ->whereIn('status', ['completed', 'cancelled'])
+            ->take(5)
+            ->values()
+            ->map(fn ($order) => $this->serializeBuyerOrder($order))
+            ->values();
+
+        return response()->json([
+            'active_orders' => $activeOrders,
+            'completed_orders' => $completedOrders,
+            'recent_order' => $activeOrders->first(),
+            'orders' => $orders->map(fn ($order) => $this->serializeBuyerOrder($order))->values(),
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', 'Fri, 01 Jan 1990 00:00:00 GMT');
     }
 }

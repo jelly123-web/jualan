@@ -173,11 +173,15 @@
 <div id="dashboard-root" x-data="{ 
     cartOpen: false, 
     checkoutStep: 1, 
-    paymentMethod: 'cash',
+    paymentMethod: 'transfer',
     deliveryType: 'pickup',
     address: '',
     isProcessing: false,
+    canSyncBuyerOrders: {{ \App\Support\AccessControl::allows(Auth::user(), 'buyer.orders') ? 'true' : 'false' }},
+    buyerOrdersTimer: null,
     recentOrder: null,
+    activeOrders: [],
+    completedOrders: [],
     cart: {{ json_encode(session('cart', [])) }},
     get cartTotal() {
         return Object.values(this.cart).reduce((t, item) => t + (item.price * item.quantity), 0);
@@ -189,9 +193,97 @@
         navigator.clipboard.writeText(text).then(() => {
             showToast('Berhasil disalin ke clipboard!', 'success');
         });
+    },
+    startBuyerOrdersAutoSync() {
+        if (!this.canSyncBuyerOrders) {
+            return;
+        }
+
+        this.refreshBuyerOrders();
+
+        if (!this.buyerOrdersTimer) {
+            this.buyerOrdersTimer = setInterval(() => {
+                this.refreshBuyerOrders();
+            }, 2000);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                this.refreshBuyerOrders();
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            this.refreshBuyerOrders();
+        });
+    },
+    init() {
+        this.startBuyerOrdersAutoSync();
+    },
+    async refreshBuyerOrders() {
+        try {
+            const url = new URL('{{ route('buyer.orders.live') }}', window.location.origin);
+            url.searchParams.set('_ts', Date.now().toString());
+
+            const response = await fetch(url.toString(), {
+                cache: 'no-store',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Cache-Control': 'no-cache, no-store, must-revalidate',
+                    'Pragma': 'no-cache',
+                }
+            });
+
+            if (!response.ok) {
+                return;
+            }
+
+            const data = await response.json();
+            this.activeOrders = data.active_orders || [];
+            this.completedOrders = data.completed_orders || [];
+            this.recentOrder = this.activeOrders[0] || null;
+        } catch (error) {
+            // Silent fail, polling berikutnya akan coba lagi.
+        }
     }
-}" @cart-updated.window="cart = $event.detail.cart">
+}" @cart-updated.window="cart = $event.detail.cart"
+   @buyer-orders-sync.window="
+        activeOrders = $event.detail.active_orders || [];
+        completedOrders = $event.detail.completed_orders || [];
+        recentOrder = activeOrders[0] || null;
+   ">
     @php
+        $isOwnerDashboardRole = in_array(Auth::user()->role, ['superadmin', 'pemilik']);
+        $buyerStatusLabels = [
+            'pending' => 'Menunggu Pembayaran',
+            'diproses' => 'Diproses',
+            'dimasak' => 'Sedang Dimasak',
+            'completed' => 'Selesai',
+            'cancelled' => 'Dibatalkan',
+        ];
+        $activeOrdersPayload = collect($activeOrders)->map(function ($order) use ($buyerStatusLabels) {
+            return [
+                'id' => $order->id,
+                'invoice_number' => $order->invoice_number,
+                'status' => $order->status,
+                'status_label' => $buyerStatusLabels[$order->status] ?? ucfirst($order->status),
+                'total_amount' => (float) $order->total_amount,
+                'items_count' => $order->items->count(),
+                'created_at' => optional($order->created_at)->toIso8601String(),
+            ];
+        })->values();
+        $completedOrdersPayload = collect($completedOrders)->map(function ($order) use ($buyerStatusLabels) {
+            return [
+                'id' => $order->id,
+                'invoice_number' => $order->invoice_number,
+                'status' => $order->status,
+                'status_label' => $buyerStatusLabels[$order->status] ?? ucfirst($order->status),
+                'total_amount' => (float) $order->total_amount,
+                'items_count' => $order->items->count(),
+                'created_at' => optional($order->created_at)->toIso8601String(),
+            ];
+        })->values();
         $pickupLocation = $storeConfig['pickup_location'] ?? 'Lokasi pickup belum diatur.';
         $bankName = $storeConfig['bank_name'] ?? 'Bank belum diatur';
         $bankAccountNumber = $storeConfig['bank_account_number'] ?? '-';
@@ -199,6 +291,15 @@
         $ewalletName = $storeConfig['ewallet_name'] ?? 'E-Wallet belum diatur';
         $ewalletNumber = $storeConfig['ewallet_number'] ?? '-';
         $ewalletAccountName = $storeConfig['ewallet_account_name'] ?? 'Nama akun belum diatur';
+        $dashboardNotificationPayload = $dashboardNotifications->map(function ($notification) {
+            return [
+                'id' => $notification->id,
+                'title' => $notification->title,
+                'message' => $notification->message,
+                'created_at' => $notification->created_at?->toIso8601String(),
+                'created_at_label' => $notification->created_at?->translatedFormat('d M Y H:i'),
+            ];
+        })->values();
     @endphp
 
     <!-- Welcome Header -->
@@ -211,6 +312,21 @@
     </div>
 
     @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders'))
+    <script>
+        document.addEventListener('alpine:init', () => {
+            queueMicrotask(() => {
+                const root = document.getElementById('dashboard-root');
+
+                if (!root || !root.__x) {
+                    return;
+                }
+
+                root.__x.$data.activeOrders = @json($activeOrdersPayload);
+                root.__x.$data.completedOrders = @json($completedOrdersPayload);
+                root.__x.$data.recentOrder = @json($activeOrdersPayload->first());
+            });
+        });
+    </script>
     <div x-show="recentOrder" x-cloak class="mb-10 reveal">
         <h3 class="font-display text-2xl font-bold text-green-900 mb-6 flex items-center gap-3">
             <i class="fas fa-bell-concierge text-green-600"></i>
@@ -224,7 +340,7 @@
                 <div class="flex justify-between items-start gap-3">
                     <div>
                         <h4 class="font-bold text-green-900 text-sm" x-text="'#' + recentOrder.invoice_number"></h4>
-                        <p class="text-[10px] text-gray-400 font-bold uppercase" x-text="recentOrder.items_count + ' Produk • Rp ' + Number(recentOrder.total_amount).toLocaleString('id-ID')"></p>
+                        <p class="text-[10px] text-gray-400 font-bold uppercase" x-text="recentOrder.items_count + ' Produk â€¢ Rp ' + Number(recentOrder.total_amount).toLocaleString('id-ID')"></p>
                     </div>
                     <div class="flex items-center gap-2">
                         <div class="status-dot" :class="recentOrder.status === 'diproses' ? 'bg-blue-400' : 'bg-orange-400'"></div>
@@ -237,63 +353,62 @@
     </div>
     @endif
 
-    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders') && count($activeOrders) > 0)
-    <div class="mb-10 reveal">
+    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders'))
+    <div class="mb-10 reveal" x-show="activeOrders.length > 0">
         <h3 class="font-display text-2xl font-bold text-green-900 mb-6 flex items-center gap-3">
             <i class="fas fa-truck-loading text-green-600"></i>
             Pesanan Berlangsung
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            @foreach($activeOrders as $order)
+            <template x-for="order in activeOrders" :key="order.id">
                 <div class="order-status-card">
                     <div class="w-12 h-12 bg-green-50 rounded-xl flex items-center justify-center text-green-600">
                         <i class="fas fa-receipt"></i>
                     </div>
                     <div class="flex-1">
                         <div class="flex justify-between items-start">
-                            <h4 class="font-bold text-green-900 text-sm">#{{ $order->invoice_number }}</h4>
+                            <h4 class="font-bold text-green-900 text-sm" x-text="'#' + order.invoice_number"></h4>
                             <div class="flex items-center gap-2">
-                                <div class="status-dot {{ $order->status === 'pending' ? 'bg-orange-400' : 'bg-blue-400' }}"></div>
-                                <span class="text-[10px] font-bold uppercase {{ $order->status === 'pending' ? 'text-orange-500' : 'text-blue-500' }}">
-                                    {{ $order->status === 'pending' ? 'Menunggu' : 'Diproses' }}
-                                </span>
+                                <div class="status-dot" :class="order.status === 'pending' ? 'bg-orange-400' : (order.status === 'dimasak' ? 'bg-purple-400' : 'bg-blue-400')"></div>
+                                <span class="text-[10px] font-bold uppercase" :class="order.status === 'pending' ? 'text-orange-500' : (order.status === 'dimasak' ? 'text-purple-500' : 'text-blue-500')" x-text="order.status_label"></span>
                             </div>
                         </div>
-                        <p class="text-[10px] text-gray-400 font-bold uppercase">{{ count($order->items) }} Produk • Rp {{ number_format($order->total_amount, 0, ',', '.') }}</p>
+                        <p class="text-[10px] text-gray-400 font-bold uppercase" x-text="order.items_count + ' Produk • Rp ' + Number(order.total_amount).toLocaleString('id-ID')"></p>
                     </div>
                 </div>
-            @endforeach
+            </template>
         </div>
     </div>
     @endif
 
-    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders') && count($completedOrders) > 0)
-    <div class="mb-10 reveal">
+    @if(\App\Support\AccessControl::allows(Auth::user(), 'buyer.orders'))
+    <div class="mb-10 reveal" x-show="completedOrders.length > 0">
         <h3 class="font-display text-2xl font-bold text-green-900 mb-6 flex items-center gap-3">
             <i class="fas fa-check-double text-green-600"></i>
             Pesanan Selesai
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            @foreach($completedOrders as $order)
+            <template x-for="order in completedOrders" :key="order.id">
                 <div class="card-cute p-4 flex items-center gap-4 border-green-100 bg-green-50/20">
                     <div class="w-10 h-10 bg-white rounded-lg flex items-center justify-center text-green-500 shadow-sm">
                         <i class="fas fa-check-circle"></i>
                     </div>
                     <div class="flex-1">
-                        <p class="font-bold text-green-900 text-xs">#{{ $order->invoice_number }}</p>
-                        <p class="text-[9px] text-gray-400 font-bold uppercase">{{ $order->created_at->format('d M Y') }}</p>
+                        <p class="font-bold text-green-900 text-xs" x-text="'#' + order.invoice_number"></p>
+                        <p class="text-[9px] text-gray-400 font-bold uppercase" x-text="new Date(order.created_at).toLocaleDateString('id-ID')"></p>
                     </div>
                     <div class="text-right">
-                        <p class="font-bold text-green-700 text-xs">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</p>
-                        <span class="text-[8px] font-bold text-green-500 uppercase">Selesai</span>
+                        <p class="font-bold text-green-700 text-xs" x-text="'Rp ' + Number(order.total_amount).toLocaleString('id-ID')"></p>
+                        <span class="text-[8px] font-bold uppercase" :class="order.status === 'cancelled' ? 'text-red-500' : 'text-green-500'" x-text="order.status_label"></span>
                     </div>
                 </div>
-            @endforeach
+            </template>
         </div>
     </div>
     @endif
 
 
+    @if(!$isOwnerDashboardRole)
     <!-- Image Slider Section -->
     <div class="mb-10" x-data="{ 
         activeSlide: 0, 
@@ -336,7 +451,9 @@
             </div>
         </div>
     </div>
+    @endif
 
+    @if(!$isOwnerDashboardRole)
     <!-- Quick Actions Section -->
     <div class="mb-10">
         <h3 class="font-display text-2xl font-bold text-green-900 mb-6">Menu</h3>
@@ -373,9 +490,9 @@
                         
                         @if(\App\Support\AccessControl::allows(Auth::user(), 'cart.access') && $product->is_available && $product->stock > 0)
                             <div class="flex gap-2">
-                                <button onclick="addToCart({{ $product->id }})" class="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm active:scale-95">
-                                    <i class="fas fa-cart-plus"></i>
-                                    Masuk Keranjang
+                                <button onclick="buyNow({{ $product->id }})" class="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm active:scale-95">
+                                    <i class="fas fa-bolt"></i>
+                                    Pesan
                                 </button>
                             </div>
                         @endif
@@ -392,8 +509,9 @@
             @endforelse
         </div>
     </div>
+    @endif
 
-    @if(in_array(Auth::user()->role, ['superadmin', 'pemilik', 'admin', 'manager']) && $totalOrders > 0)
+    @if(in_array(Auth::user()->role, ['admin', 'manager']) && $totalOrders > 0)
     <!-- Admin Stats Section -->
     <div class="mb-10 grid grid-cols-1 md:grid-cols-3 gap-6 reveal">
         <div class="stat-card-new flex items-center gap-4">
@@ -446,48 +564,90 @@
         </section>
 
         <aside class="space-y-5">
-            <section class="insight-revenue-card">
-                <p class="text-xs font-black uppercase tracking-[0.25em]">Ringkasan Keuangan</p>
-                <strong>Debit Rp {{ number_format($todayRevenue, 0, ',', '.') }}</strong>
-                <span class="text-sm">Debit diambil dari total transaksi masuk yang tercatat hari ini.</span>
-                <div class="mt-5 grid grid-cols-2 gap-3">
-                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
-                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Debit Hari Ini</p>
-                        <p class="text-base font-bold text-white mt-1">Rp {{ number_format($todayRevenue, 0, ',', '.') }}</p>
-                    </div>
-                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
-                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Kredit Hari Ini</p>
-                        <p class="text-base font-bold text-white mt-1">Rp 0</p>
-                    </div>
-                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
-                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Debit Bulan Ini</p>
-                        <p class="text-base font-bold text-white mt-1">Rp {{ number_format($thisMonthRevenue, 0, ',', '.') }}</p>
-                    </div>
-                    <div class="bg-white/10 rounded-2xl px-4 py-3 backdrop-blur-sm">
-                        <p class="text-[11px] font-bold uppercase tracking-[0.2em]">Debit Bulan Lalu</p>
-                        <p class="text-base font-bold text-white mt-1">Rp {{ number_format($lastMonthRevenue, 0, ',', '.') }}</p>
-                    </div>
-                </div>
-                <p class="text-[11px] mt-4">Kredit masih Rp 0 karena modul pengeluaran/kredit belum ada di sistem.</p>
-            </section>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-4">
+            <div class="grid grid-cols-1 gap-4">
                 <section class="insight-mini-card">
-                    <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Transaksi Kemarin</p>
-                    <strong>{{ number_format($yesterdayTransactions, 0, ',', '.') }}</strong>
-                    <span class="text-sm text-green-700">Total transaksi tanggal kemarin.</span>
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Pesanan Masuk</p>
+                            <strong id="dashboard-notification-count">{{ number_format($dashboardNotifications->count(), 0, ',', '.') }}</strong>
+                            <span class="text-sm text-green-700">Notifikasi pesanan baru tampil langsung di dashboard.</span>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center shadow-sm">
+                            <i class="fas fa-bell-concierge"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4 space-y-3" id="dashboard-notification-items">
+                        @forelse($dashboardNotifications as $notification)
+                            <div class="rounded-2xl border border-green-100 bg-white px-4 py-3 shadow-sm">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-green-900">{{ $notification->title }}</p>
+                                        <p class="mt-1 text-[11px] leading-5 text-gray-600 whitespace-pre-line">{{ $notification->message }}</p>
+                                        <p class="mt-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">{{ $notification->created_at->translatedFormat('d M Y H:i') }}</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="dashboard-notification-read shrink-0 rounded-xl bg-green-600 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-white transition hover:bg-green-700"
+                                        data-id="{{ $notification->id }}"
+                                    >
+                                        Selesai
+                                    </button>
+                                </div>
+                            </div>
+                        @empty
+                            <div class="rounded-2xl border border-dashed border-green-100 bg-white/70 px-4 py-5 text-center">
+                                <p class="text-xs font-bold uppercase tracking-widest text-gray-400">Belum ada pesanan baru</p>
+                            </div>
+                        @endforelse
+                    </div>
                 </section>
 
                 <section class="insight-mini-card">
-                    <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Transaksi Bulan Ini</p>
-                    <strong>{{ number_format($thisMonthTransactions, 0, ',', '.') }}</strong>
-                    <span class="text-sm text-green-700">Akumulasi transaksi sejak awal bulan ini.</span>
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Harian</p>
+                            <strong>Rp {{ number_format($todayRevenue ?? 0, 0, ',', '.') }}</strong>
+                            <span class="text-sm text-green-700">Bandingkan pemasukan hari ini dengan kemarin.</span>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center shadow-sm">
+                            <i class="fas fa-calendar-day"></i>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3 mt-4">
+                        <div class="rounded-2xl bg-white border border-green-100 px-4 py-3 shadow-sm">
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Hari Ini</p>
+                            <p class="mt-2 text-sm font-bold text-green-900">Rp {{ number_format($todayRevenue ?? 0, 0, ',', '.') }}</p>
+                        </div>
+                        <div class="rounded-2xl bg-white border border-green-100 px-4 py-3 shadow-sm">
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Kemarin</p>
+                            <p class="mt-2 text-sm font-bold text-green-900">Rp {{ number_format($yesterdayRevenue ?? 0, 0, ',', '.') }}</p>
+                        </div>
+                    </div>
                 </section>
 
                 <section class="insight-mini-card">
-                    <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Transaksi Bulan Lalu</p>
-                    <strong>{{ number_format($lastMonthTransactions, 0, ',', '.') }}</strong>
-                    <span class="text-sm text-green-700">Perbandingan total transaksi bulan sebelumnya.</span>
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <p class="text-[11px] font-black uppercase tracking-[0.2em] text-green-500">Bulanan</p>
+                            <strong>Rp {{ number_format($thisMonthRevenue ?? 0, 0, ',', '.') }}</strong>
+                            <span class="text-sm text-green-700">Bandingkan bulan ini dengan bulan lalu.</span>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center shadow-sm">
+                            <i class="fas fa-calendar-alt"></i>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3 mt-4">
+                        <div class="rounded-2xl bg-white border border-green-100 px-4 py-3 shadow-sm">
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Bulan Ini</p>
+                            <p class="mt-2 text-sm font-bold text-green-900">Rp {{ number_format($thisMonthRevenue ?? 0, 0, ',', '.') }}</p>
+                            <p class="mt-1 text-[10px] text-gray-500">{{ number_format($thisMonthTransactions ?? 0, 0, ',', '.') }} transaksi</p>
+                        </div>
+                        <div class="rounded-2xl bg-white border border-green-100 px-4 py-3 shadow-sm">
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Bulan Lalu</p>
+                            <p class="mt-2 text-sm font-bold text-green-900">Rp {{ number_format($lastMonthRevenue ?? 0, 0, ',', '.') }}</p>
+                            <p class="mt-1 text-[10px] text-gray-500">{{ number_format($lastMonthTransactions ?? 0, 0, ',', '.') }} transaksi</p>
+                        </div>
+                    </div>
                 </section>
             </div>
         </aside>
@@ -496,7 +656,7 @@
 
     @if(\App\Support\AccessControl::allows(Auth::user(), 'cart.access'))
     <!-- Floating Cart Button (Hanya Pembeli) -->
-    <div class="floating-cart-btn" @click="cartOpen = true">
+    <div class="floating-cart-btn" @click="cartOpen = true; checkoutStep = cartCount > 0 ? 2 : 1">
         <i class="fas fa-shopping-basket text-2xl"></i>
         <div class="cart-badge" x-show="cartCount > 0" x-text="cartCount"></div>
     </div>
@@ -571,6 +731,51 @@
                     <!-- Step 2: Pembayaran & Pengiriman -->
                     <template x-if="checkoutStep === 2">
                         <div class="space-y-6">
+                            <div class="rounded-3xl border-2 border-green-100 bg-green-50/40 p-4">
+                                <div class="flex items-center justify-between gap-3 mb-4">
+                                    <div>
+                                        <p class="text-xs font-bold uppercase tracking-wider text-green-700">Pesanan Kamu</p>
+                                        <p class="text-sm font-bold text-green-900" x-text="cartCount + ' menu dipilih'"></p>
+                                    </div>
+                                    <button type="button" @click="checkoutStep = 1" class="text-[10px] font-bold uppercase tracking-wider text-green-700 hover:text-green-900">
+                                        Ubah Pesanan
+                                    </button>
+                                </div>
+                                <div class="space-y-3 max-h-48 overflow-y-auto pr-1">
+                                    <template x-for="(item, id) in cart" :key="'checkout-' + id">
+                                        <div class="rounded-2xl bg-white px-4 py-3 border border-green-100">
+                                            <div class="flex items-start justify-between gap-3">
+                                                <div class="min-w-0">
+                                                    <p class="text-sm font-bold text-green-900" x-text="item.name"></p>
+                                                    <p class="text-[10px] font-bold uppercase text-gray-400">Atur jumlah langsung di sini</p>
+                                                </div>
+                                                <p class="text-xs font-bold text-green-700" x-text="'Rp ' + (item.price * item.quantity).toLocaleString('id-ID')"></p>
+                                            </div>
+                                            <div class="mt-3 flex items-center justify-between gap-3">
+                                                <div class="inline-flex items-center gap-3 rounded-full bg-green-50 px-3 py-2 border border-green-100">
+                                                    <button
+                                                        type="button"
+                                                        @click="const oldQty = item.quantity; item.quantity--; if (item.quantity < 1) { removeFromCart(id); } else { updateCartQty(id, item.quantity).catch(() => item.quantity = oldQty); }"
+                                                        class="w-8 h-8 rounded-full bg-white text-green-700 flex items-center justify-center text-xs shadow-sm active:scale-90 transition-transform"
+                                                    >
+                                                        <i class="fas fa-minus"></i>
+                                                    </button>
+                                                    <span class="min-w-[24px] text-center text-sm font-bold text-green-900" x-text="item.quantity"></span>
+                                                    <button
+                                                        type="button"
+                                                        @click="const oldQty = item.quantity; item.quantity++; updateCartQty(id, item.quantity).catch(() => item.quantity = oldQty);"
+                                                        class="w-8 h-8 rounded-full bg-white text-green-700 flex items-center justify-center text-xs shadow-sm active:scale-90 transition-transform"
+                                                    >
+                                                        <i class="fas fa-plus"></i>
+                                                    </button>
+                                                </div>
+                                                <p class="text-[10px] font-bold uppercase text-gray-400" x-text="'Qty ' + item.quantity"></p>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
                             <!-- Opsi Pengiriman -->
                             <div class="space-y-3">
                                 <p class="text-xs font-bold text-green-900 mb-3 uppercase tracking-wider">Metode Pengambilan</p>
@@ -616,15 +821,6 @@
                                 <p class="text-xs font-bold text-green-900 mb-3 uppercase tracking-wider">Metode Pembayaran</p>
                                 <div class="space-y-3">
                                 <label class="cursor-pointer group block">
-                                    <input type="radio" x-model="paymentMethod" value="cash" class="hidden">
-                                    <div class="p-4 rounded-2xl border-2 flex items-center gap-4 transition-all"
-                                         :class="paymentMethod === 'cash' ? 'border-green-400 bg-green-50 shadow-md' : 'border-gray-100'">
-                                        <div class="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-green-600 shadow-sm"><i class="fas fa-hand-holding-usd"></i></div>
-                                        <div class="flex-1"><p class="font-bold text-green-900 text-sm">Tunai / Cash</p></div>
-                                        <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center" :class="paymentMethod === 'cash' ? 'border-green-400 bg-green-400 text-white' : 'border-gray-200'"><i class="fas fa-check text-[10px]"></i></div>
-                                    </div>
-                                </label>
-                                <label class="cursor-pointer group block">
                                     <input type="radio" x-model="paymentMethod" value="transfer" class="hidden">
                                     <div class="p-4 rounded-2xl border-2 flex items-center gap-4 transition-all"
                                          :class="paymentMethod === 'transfer' ? 'border-green-400 bg-green-50 shadow-md' : 'border-gray-100'">
@@ -645,7 +841,7 @@
                             </div>
 
                             <!-- Upload Bukti -->
-                            <div x-show="paymentMethod !== 'cash'" class="pt-6 border-t-2 border-dashed border-green-50" x-transition>
+                            <div class="pt-6 border-t-2 border-dashed border-green-50" x-transition>
                                 <!-- Detail Rekening / E-Wallet -->
                                 <div class="mb-6 p-4 bg-green-50/50 rounded-2xl border-2 border-green-100">
                                     <template x-if="paymentMethod === 'transfer'">
@@ -723,10 +919,9 @@
                             Lanjut Pembayaran <i class="fas fa-arrow-right"></i>
                         </button>
                     </template>
-                    
+
                     <template x-if="checkoutStep === 2">
                         <div class="flex gap-3">
-                            <button type="button" @click.prevent="checkoutStep = 1" :disabled="isProcessing" class="w-14 h-14 rounded-2xl bg-white border-2 border-green-100 text-green-600 flex items-center justify-center shadow-sm"><i class="fas fa-arrow-left"></i></button>
                             <button id="dashboard_checkout_btn" type="button" onclick="processDashboardCheckout(event)" @click.prevent.stop="processDashboardCheckout($event)" 
                                     :disabled="isProcessing"
                                     class="relative z-10 pointer-events-auto flex-1 py-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-2xl shadow-lg transition-all flex items-center justify-center gap-3">
@@ -870,6 +1065,157 @@
                     });
                 }
             @endif
+
+            const dashboardNotificationPayload = @json($dashboardNotificationPayload);
+            const dashboardNotificationItems = document.getElementById('dashboard-notification-items');
+            const dashboardNotificationCount = document.getElementById('dashboard-notification-count');
+            const notificationEmptyTemplate = `
+                <div class="rounded-2xl border border-dashed border-green-100 bg-white/70 px-4 py-5 text-center">
+                    <p class="text-xs font-bold uppercase tracking-widest text-gray-400">Belum ada pesanan baru</p>
+                </div>
+            `;
+
+            function escapeHtml(value = '') {
+                return value
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
+            function formatDashboardNotificationDate(value) {
+                if (!value) {
+                    return '';
+                }
+                const parsed = new Date(value);
+                if (Number.isNaN(parsed.getTime())) {
+                    return value;
+                }
+                return parsed.toLocaleString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                });
+            }
+
+            function setupDashboardNotificationButtons() {
+                document.querySelectorAll('.dashboard-notification-read').forEach((button) => {
+                    if (button.dataset.bound === 'true') {
+                        return;
+                    }
+
+                    button.dataset.bound = 'true';
+                    button.addEventListener('click', async () => {
+                        const notificationId = button.dataset.id;
+
+                        if (!notificationId || button.disabled) {
+                            return;
+                        }
+
+                        button.disabled = true;
+
+                        try {
+                            const response = await fetch(`/notifications/read/${notificationId}`, {
+                                method: 'POST',
+                                headers: {
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                    'Accept': 'application/json',
+                                },
+                            });
+
+                            if (!response.ok) {
+                                throw new Error('Gagal menandai notifikasi.');
+                            }
+
+                            button.closest('.rounded-2xl')?.remove();
+                            showToast('Notifikasi pesanan ditandai selesai.', 'success');
+                            if (dashboardNotificationCount) {
+                                const current = Number(dashboardNotificationCount.textContent || 0);
+                                dashboardNotificationCount.textContent = Math.max(0, current - 1);
+                            }
+                        } catch (error) {
+                            button.disabled = false;
+                            showToast('Gagal memperbarui notifikasi pesanan.', 'error');
+                        }
+                    });
+                });
+            }
+
+            function renderDashboardNotifications(notifications) {
+                if (!dashboardNotificationItems) {
+                    return;
+                }
+
+                if (!notifications.length) {
+                    dashboardNotificationItems.innerHTML = notificationEmptyTemplate;
+                } else {
+                    dashboardNotificationItems.innerHTML = notifications.map((notification) => {
+                        const createdAtLabel = notification.created_at_label || formatDashboardNotificationDate(notification.created_at);
+                        const title = escapeHtml(notification.title);
+                        const message = escapeHtml(notification.message).replace(/\n/g, '<br>');
+
+                        return `
+                            <div class="rounded-2xl border border-green-100 bg-white px-4 py-3 shadow-sm">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-green-900">${title}</p>
+                                        <p class="mt-1 text-[11px] leading-5 text-gray-600 whitespace-pre-line">${message}</p>
+                                        <p class="mt-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">${createdAtLabel}</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="dashboard-notification-read shrink-0 rounded-xl bg-green-600 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-white transition hover:bg-green-700"
+                                        data-id="${notification.id}"
+                                    >
+                                        Selesai
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+
+                if (dashboardNotificationCount) {
+                    dashboardNotificationCount.textContent = notifications.length;
+                }
+
+                setupDashboardNotificationButtons();
+            }
+
+            async function refreshDashboardNotifications() {
+                if (!dashboardNotificationItems) {
+                    return;
+                }
+
+                try {
+                    const response = await fetch('{{ route('notifications.get') }}', {
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                    });
+
+                    if (!response.ok) {
+                        return;
+                    }
+
+                    const data = await response.json();
+                    if (!Array.isArray(data)) {
+                        return;
+                    }
+
+                    renderDashboardNotifications(data.slice(0, 6));
+                } catch (error) {
+                    console.error('Gagal memperbarui notifikasi dashboard:', error);
+                }
+            }
+
+            renderDashboardNotifications(dashboardNotificationPayload);
+            setupDashboardNotificationButtons();
+            setInterval(refreshDashboardNotifications, 5000);
 
             initializeDashboardProofUploader();
 
@@ -1116,12 +1462,18 @@
                     // Reset State Alpine secara instan
                     alpine.cart = {};
                     alpine.cartOpen = false;
-                    alpine.checkoutStep = 1;
+                    alpine.checkoutStep = 2;
                     alpine.isProcessing = false;
-                    alpine.paymentMethod = 'cash';
+                    alpine.paymentMethod = 'transfer';
                     alpine.deliveryType = 'pickup';
                     alpine.address = '';
-                    alpine.recentOrder = data.order || null;
+                    if (data.order) {
+                        alpine.activeOrders = [
+                            data.order,
+                            ...(alpine.activeOrders || []).filter((order) => order.id !== data.order.id),
+                        ];
+                        alpine.recentOrder = alpine.activeOrders[0] || null;
+                    }
                     resetProof();
                 } else {
                     if (response.status === 401 || response.status === 419) {
@@ -1146,12 +1498,38 @@
         }
 
         async function buyNow(productId) {
-            // Langsung tambah ke keranjang dan buka sidebar di step 2
-            await addToCart(productId);
-            const alpine = getDashboardState();
-            if (!alpine) return;
-            alpine.cartOpen = true;
-            alpine.checkoutStep = 2;
+            try {
+                const response = await fetch(`/cart/buy-now/${productId}`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showToast(data.error || 'Gagal membuka pesanan.', 'error');
+                    return;
+                }
+
+                window.dispatchEvent(new CustomEvent('cart-updated', { detail: { cart: data.cart } }));
+
+                const alpine = getDashboardState();
+                if (!alpine) return;
+
+                alpine.cartOpen = true;
+                alpine.checkoutStep = 2;
+                showToast(data.success || 'Pesanan langsung dibuka.');
+            } catch (error) {
+                console.error(error);
+                showToast('Terjadi kesalahan sistem', 'error');
+            }
         }
     </script>
 @endpush
+
+
+

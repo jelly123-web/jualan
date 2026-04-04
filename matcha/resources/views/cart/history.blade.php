@@ -41,7 +41,7 @@
                 $statusClass = $statusClasses[$order->status] ?? 'bg-gray-50 text-gray-700 border-gray-200';
             @endphp
 
-            <div class="card-cute p-6 reveal" style="animation-delay: {{ $loop->iteration * 0.08 }}s">
+            <div class="card-cute p-6 reveal buyer-order-card" data-order-id="{{ $order->id }}" style="animation-delay: {{ $loop->iteration * 0.08 }}s">
                 <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 mb-6 pb-5 border-b border-green-100">
                     <div>
                         <h3 class="font-display text-2xl font-bold text-green-900">Pesanan #{{ $order->invoice_number }}</h3>
@@ -50,7 +50,7 @@
                         </p>
                     </div>
 
-                    <span class="inline-flex items-center px-4 py-2 rounded-full border text-xs font-black uppercase tracking-wider {{ $statusClass }}">
+                    <span class="inline-flex items-center px-4 py-2 rounded-full border text-xs font-black uppercase tracking-wider {{ $statusClass }}" data-role="status-badge">
                         {{ $statusLabel }}
                     </span>
                 </div>
@@ -78,12 +78,12 @@
                                 </div>
                                 <div>
                                     <p class="text-gray-400 font-bold uppercase text-[11px] mb-1">Status Pesanan</p>
-                                    <p class="font-bold text-green-900">{{ $statusLabel }}</p>
+                                    <p class="font-bold text-green-900" data-role="status-text">{{ $statusLabel }}</p>
                                 </div>
                                 <div>
                                     <p class="text-gray-400 font-bold uppercase text-[11px] mb-1">Status Pembayaran</p>
-                                    <p class="font-bold text-green-900">
-                                        {{ $order->payment_status === 'confirmed' ? 'Sudah Dibayar' : 'Belum / Menunggu Verifikasi' }}
+                                    <p class="font-bold text-green-900" data-role="payment-status-text">
+                                        {{ in_array($order->status, ['diproses', 'dimasak', 'completed']) ? 'Sudah Dibayar' : ($order->payment_status === 'confirmed' ? 'Sudah Dibayar' : ($order->payment_status === 'rejected' ? 'Pembayaran Ditolak' : 'Belum / Menunggu Verifikasi')) }}
                                     </p>
                                 </div>
                             </div>
@@ -165,3 +165,81 @@
         @endforelse
     </div>
 @endsection
+
+@push('scripts')
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const statusClasses = {
+            pending: 'bg-yellow-50 text-yellow-700 border-yellow-200',
+            diproses: 'bg-blue-50 text-blue-700 border-blue-200',
+            dimasak: 'bg-purple-50 text-purple-700 border-purple-200',
+            completed: 'bg-green-50 text-green-700 border-green-200',
+            cancelled: 'bg-red-50 text-red-700 border-red-200',
+        };
+
+        async function refreshBuyerOrderHistory() {
+            try {
+                const url = new URL('{{ route('buyer.orders.live') }}', window.location.origin);
+                url.searchParams.set('_ts', Date.now().toString());
+
+                const response = await fetch(url.toString(), {
+                    cache: 'no-store',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Cache-Control': 'no-cache, no-store, must-revalidate',
+                        'Pragma': 'no-cache',
+                    }
+                });
+
+                if (!response.ok) {
+                    return;
+                }
+
+                const data = await response.json();
+                const orders = data.orders || [];
+
+                orders.forEach((order) => {
+                    const card = document.querySelector(`.buyer-order-card[data-order-id="${order.id}"]`);
+
+                    if (!card) {
+                        return;
+                    }
+
+                    const badge = card.querySelector('[data-role="status-badge"]');
+                    const statusText = card.querySelector('[data-role="status-text"]');
+                    const paymentStatusText = card.querySelector('[data-role="payment-status-text"]');
+
+                    if (badge) {
+                        badge.className = `inline-flex items-center px-4 py-2 rounded-full border text-xs font-black uppercase tracking-wider ${statusClasses[order.status] || 'bg-gray-50 text-gray-700 border-gray-200'}`;
+                        badge.textContent = order.status_label;
+                    }
+
+                    if (statusText) {
+                        statusText.textContent = order.status_label;
+                    }
+
+                    if (paymentStatusText) {
+                        paymentStatusText.textContent = order.payment_status_label || 'Belum / Menunggu Verifikasi';
+                    }
+                });
+            } catch (error) {
+                // Silent fail: akan dicoba lagi pada polling berikutnya.
+            }
+        }
+
+        refreshBuyerOrderHistory();
+        setInterval(refreshBuyerOrderHistory, 1500);
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                refreshBuyerOrderHistory();
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            refreshBuyerOrderHistory();
+        });
+    });
+</script>
+@endpush

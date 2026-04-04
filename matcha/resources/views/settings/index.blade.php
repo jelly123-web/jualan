@@ -267,8 +267,7 @@
                 <form action="{{ route('settings.update') }}" method="POST" enctype="multipart/form-data">
                     @csrf
                     @php
-                        $appLogoSetting = $settings->firstWhere('key', 'app_logo');
-                        $appLogoValue = $appLogoSetting->value ?? null;
+                        $appLogoValue = $settingsByKey->get('app_logo')?->value;
                     @endphp
                     
                     <!-- Tab Umum -->
@@ -320,37 +319,37 @@
                                     <div class="space-y-6">
                                         <div class="form-group-cute">
                                             <label class="label-cute">Lokasi Pickup / Ambil Sendiri</label>
-                                            <textarea name="settings[pickup_location]" class="input-cute h-28 resize-none" placeholder="Masukkan alamat toko atau lokasi tempat pembeli mengambil pesanan...">{{ old('settings.pickup_location', $settings->firstWhere('key', 'pickup_location')->value ?? '') }}</textarea>
+                                            <textarea name="settings[pickup_location]" class="input-cute h-28 resize-none" placeholder="Masukkan alamat toko atau lokasi tempat pembeli mengambil pesanan...">{{ old('settings.pickup_location', $settingsByKey->get('pickup_location')?->value ?? '') }}</textarea>
                                             <p class="text-[11px] text-gray-400 mt-2 ml-2 italic">Lokasi ini akan muncul saat pembeli memilih Ambil Sendiri.</p>
                                         </div>
 
                                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                                             <div class="form-group-cute">
                                                 <label class="label-cute">Nama Bank</label>
-                                                <input type="text" name="settings[bank_name]" class="input-cute" value="{{ old('settings.bank_name', $settings->firstWhere('key', 'bank_name')->value ?? '') }}" placeholder="Contoh: BCA">
+                                                <input type="text" name="settings[bank_name]" class="input-cute" value="{{ old('settings.bank_name', $settingsByKey->get('bank_name')?->value ?? '') }}" placeholder="Contoh: BCA">
                                             </div>
                                             <div class="form-group-cute">
                                                 <label class="label-cute">Nomor Rekening</label>
-                                                <input type="text" name="settings[bank_account_number]" class="input-cute" value="{{ old('settings.bank_account_number', $settings->firstWhere('key', 'bank_account_number')->value ?? '') }}" placeholder="Masukkan nomor rekening">
+                                                <input type="text" name="settings[bank_account_number]" class="input-cute" value="{{ old('settings.bank_account_number', $settingsByKey->get('bank_account_number')?->value ?? '') }}" placeholder="Masukkan nomor rekening">
                                             </div>
                                             <div class="form-group-cute">
                                                 <label class="label-cute">Atas Nama Rekening</label>
-                                                <input type="text" name="settings[bank_account_name]" class="input-cute" value="{{ old('settings.bank_account_name', $settings->firstWhere('key', 'bank_account_name')->value ?? '') }}" placeholder="Masukkan nama pemilik rekening">
+                                                <input type="text" name="settings[bank_account_name]" class="input-cute" value="{{ old('settings.bank_account_name', $settingsByKey->get('bank_account_name')?->value ?? '') }}" placeholder="Masukkan nama pemilik rekening">
                                             </div>
                                         </div>
 
                                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                                             <div class="form-group-cute">
                                                 <label class="label-cute">Nama E-Wallet</label>
-                                                <input type="text" name="settings[ewallet_name]" class="input-cute" value="{{ old('settings.ewallet_name', $settings->firstWhere('key', 'ewallet_name')->value ?? '') }}" placeholder="Contoh: GoPay / DANA / OVO">
+                                                <input type="text" name="settings[ewallet_name]" class="input-cute" value="{{ old('settings.ewallet_name', $settingsByKey->get('ewallet_name')?->value ?? '') }}" placeholder="Contoh: GoPay / DANA / OVO">
                                             </div>
                                             <div class="form-group-cute">
                                                 <label class="label-cute">Nomor E-Wallet</label>
-                                                <input type="text" name="settings[ewallet_number]" class="input-cute" value="{{ old('settings.ewallet_number', $settings->firstWhere('key', 'ewallet_number')->value ?? '') }}" placeholder="Masukkan nomor e-wallet">
+                                                <input type="text" name="settings[ewallet_number]" class="input-cute" value="{{ old('settings.ewallet_number', $settingsByKey->get('ewallet_number')?->value ?? '') }}" placeholder="Masukkan nomor e-wallet">
                                             </div>
                                             <div class="form-group-cute">
                                                 <label class="label-cute">Atas Nama E-Wallet</label>
-                                                <input type="text" name="settings[ewallet_account_name]" class="input-cute" value="{{ old('settings.ewallet_account_name', $settings->firstWhere('key', 'ewallet_account_name')->value ?? '') }}" placeholder="Masukkan nama akun e-wallet">
+                                                <input type="text" name="settings[ewallet_account_name]" class="input-cute" value="{{ old('settings.ewallet_account_name', $settingsByKey->get('ewallet_account_name')?->value ?? '') }}" placeholder="Masukkan nama akun e-wallet">
                                             </div>
                                         </div>
                                     </div>

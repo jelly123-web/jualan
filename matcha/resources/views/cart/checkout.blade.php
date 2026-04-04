@@ -13,23 +13,11 @@
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <!-- Pilihan Pembayaran -->
             <div class="lg:col-span-2 space-y-6">
-                <div class="card-cute p-8 reveal">
+                <div class="card-cute p-8 reveal" x-data="{ method: 'transfer' }">
                     <h3 class="font-display text-xl font-bold text-green-900 mb-6">Pilih Metode Pembayaran</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4" x-data="{ method: 'cash' }">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <label class="cursor-pointer group">
-                            <input type="radio" name="payment_method" value="cash" x-model="method" class="hidden" checked>
-                            <div class="p-6 rounded-2xl border-2 transition-all flex flex-col items-center gap-3" 
-                                 :class="method === 'cash' ? 'border-green-400 bg-green-50 shadow-md scale-105' : 'border-gray-100 hover:border-green-200'">
-                                <div class="w-12 h-12 rounded-full bg-white flex items-center justify-center text-green-600 shadow-sm text-xl">
-                                    <i class="fas fa-hand-holding-usd"></i>
-                                </div>
-                                <span class="font-bold text-green-900">Tunai / Cash</span>
-                                <p class="text-[10px] text-gray-400 text-center font-bold uppercase tracking-wider">Bayar Langsung</p>
-                            </div>
-                        </label>
-
-                        <label class="cursor-pointer group">
-                            <input type="radio" name="payment_method" value="transfer" x-model="method" class="hidden">
+                            <input type="radio" name="payment_method" value="transfer" x-model="method" class="hidden" checked>
                             <div class="p-6 rounded-2xl border-2 transition-all flex flex-col items-center gap-3" 
                                  :class="method === 'transfer' ? 'border-green-400 bg-green-50 shadow-md scale-105' : 'border-gray-100 hover:border-green-200'">
                                 <div class="w-12 h-12 rounded-full bg-white flex items-center justify-center text-blue-500 shadow-sm text-xl">
@@ -54,7 +42,7 @@
                     </div>
 
                     <!-- Input Upload Bukti (Hanya Muncul Jika Transfer/E-Wallet) -->
-                    <div class="mt-8 pt-8 border-t-2 border-dashed border-green-100" x-data="{ method: 'cash' }" x-show="method !== 'cash'" x-transition>
+                    <div class="mt-8 pt-8 border-t-2 border-dashed border-green-100" x-show="method === 'transfer' || method === 'e-wallet'" x-transition>
                         <h4 class="font-bold text-green-900 mb-4 flex items-center gap-2">
                             <i class="fas fa-cloud-upload-alt text-green-600"></i>
                             Upload Bukti Pembayaran

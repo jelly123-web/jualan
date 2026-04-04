@@ -596,7 +596,7 @@
 
                 <div class="flex items-center gap-4">
                     <!-- Notifications -->
-                    @if(auth()->check())
+                    @if(auth()->check() && $canAccess('notifications.access'))
                     <div x-data="{ 
                         notifications: [], 
                         showNotif: false,

@@ -516,6 +516,7 @@ class UserController extends Controller
 
     public function dashboard()
     {
+        $currentUser = Auth::user();
         $products = Product::with('category')->latest()->take(8)->get();
         $today = now()->startOfDay();
         $yesterday = now()->subDay()->startOfDay();
@@ -525,6 +526,7 @@ class UserController extends Controller
         
         // Data untuk Admin/Pemilik
         $todayRevenue = Transaction::whereDate('created_at', $today)->sum('total_amount');
+        $yesterdayRevenue = Transaction::whereDate('created_at', $yesterday)->sum('total_amount');
         $totalOrders = Transaction::count();
         $yesterdayTransactions = Transaction::whereDate('created_at', $yesterday)->count();
         $thisMonthTransactions = Transaction::whereBetween('created_at', [$startOfMonth, now()])->count();
@@ -562,18 +564,28 @@ class UserController extends Controller
         // Data khusus Pembeli
         $activeOrders = [];
         $completedOrders = [];
-        if (AccessControl::allows(Auth::user(), 'buyer.orders') || AccessControl::allows(Auth::user(), 'cart.access')) {
-            $activeOrders = Transaction::where('user_id', Auth::id())
-                ->whereIn('status', ['pending', 'diproses'])
+        if (AccessControl::allows($currentUser, 'buyer.orders') || AccessControl::allows($currentUser, 'cart.access')) {
+            $activeOrders = Transaction::where('user_id', $currentUser->id)
+                ->whereIn('status', ['pending', 'diproses', 'dimasak'])
                 ->with('items.product')
                 ->latest()
                 ->get();
             
-            $completedOrders = Transaction::where('user_id', Auth::id())
+            $completedOrders = Transaction::where('user_id', $currentUser->id)
                 ->where('status', 'completed')
                 ->with('items.product')
                 ->latest()
                 ->take(5)
+                ->get();
+        }
+
+        $dashboardNotifications = collect();
+        if (in_array($currentUser->role, ['superadmin', 'pemilik'])) {
+            $dashboardNotifications = Notification::where('user_id', $currentUser->id)
+                ->where('type', 'order')
+                ->where('is_read', false)
+                ->latest()
+                ->take(6)
                 ->get();
         }
 
@@ -590,6 +602,7 @@ class UserController extends Controller
         return view('dashboard.index', compact(
             'products',
             'todayRevenue',
+            'yesterdayRevenue',
             'totalOrders',
             'topProductName',
             'activeOrders',
@@ -602,7 +615,8 @@ class UserController extends Controller
             'todayHourlyLabels',
             'todayHourlyTransactionSeries',
             'todayHourlyRevenueSeries',
-            'storeConfig'
+            'storeConfig',
+            'dashboardNotifications'
         ));
     }
 
@@ -845,7 +859,7 @@ class UserController extends Controller
     {
         $this->ensurePermission('orders.manage');
         $orders = Transaction::with(['user', 'items.product'])->latest()->get();
-        return view('orders.index', compact('orders'));
+        return $this->noCacheView('orders.index', compact('orders'));
     }
 
     public function ordersUpdateStatus(Request $request, Transaction $transaction)
@@ -857,7 +871,38 @@ class UserController extends Controller
         ]);
 
         $oldStatus = $transaction->status;
-        $transaction->update(['status' => $request->status]);
+        $allowedTransitions = [
+            'pending' => ['diproses', 'cancelled'],
+            'diproses' => ['dimasak', 'cancelled'],
+            'dimasak' => ['completed'],
+            'completed' => [],
+            'cancelled' => [],
+        ];
+
+        if (!in_array($request->status, $allowedTransitions[$oldStatus] ?? [], true)) {
+            $message = 'Perubahan status tidak valid untuk pesanan ini.';
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'message' => $message,
+                    'transaction_id' => $transaction->id,
+                    'status' => $oldStatus,
+                ], 422);
+            }
+
+            return redirect()->back()->with('error', $message);
+        }
+
+        $updatePayload = ['status' => $request->status];
+
+        if (
+            in_array($request->status, ['diproses', 'dimasak', 'completed'], true)
+            && $transaction->payment_status === 'pending'
+        ) {
+            $updatePayload['payment_status'] = 'confirmed';
+        }
+
+        $transaction->update($updatePayload);
 
         $statusLabelMap = [
             'pending' => 'Menunggu',
@@ -877,6 +922,12 @@ class UserController extends Controller
             'type' => 'order'
         ]);
 
+        try {
+            $this->mailBuyerStatusUpdate($transaction, $statusLabel);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
         // Log activity
         ActivityLog::create([
             'user_id' => Auth::id(),
@@ -886,7 +937,105 @@ class UserController extends Controller
             'user_agent' => $request->header('User-Agent'),
         ]);
 
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'message' => 'Status pesanan berhasil diperbarui.',
+                'transaction_id' => $transaction->id,
+                'status' => $request->status,
+                'status_label' => $statusLabel,
+                'payment_status' => $transaction->payment_status,
+            ]);
+        }
+
         return redirect()->back()->with('success', 'Status pesanan berhasil diperbarui!');
+    }
+
+    public function ordersDestroy(Request $request, Transaction $transaction)
+    {
+        $this->ensurePermission('orders.manage');
+
+        $invoiceNumber = $transaction->invoice_number;
+        $transactionId = $transaction->id;
+
+        DB::transaction(function () use ($transaction) {
+            $transaction->items()->delete();
+            $transaction->delete();
+        });
+
+        ActivityLog::create([
+            'user_id' => Auth::id(),
+            'activity' => 'Hapus Pesanan',
+            'description' => 'User ' . Auth::user()->username . " menghapus pesanan #{$invoiceNumber}.",
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->header('User-Agent'),
+        ]);
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'message' => 'Pesanan berhasil dihapus.',
+                'transaction_id' => $transactionId,
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Pesanan berhasil dihapus.');
+    }
+
+    public function ordersBulkDestroy(Request $request)
+    {
+        $this->ensurePermission('orders.manage');
+
+        $validated = $request->validate([
+            'transaction_ids' => 'required|array|min:1',
+            'transaction_ids.*' => 'integer|exists:transactions,id',
+        ]);
+
+        $transactionIds = array_values(array_unique($validated['transaction_ids']));
+
+        $selectedOrders = Transaction::whereIn('id', $transactionIds)
+            ->get(['id', 'invoice_number']);
+
+        if ($selectedOrders->isEmpty()) {
+            return response()->json([
+                'message' => 'Tidak ada pesanan yang bisa dihapus.',
+            ], 422);
+        }
+
+        $idsToDelete = $selectedOrders->pluck('id')->all();
+
+        DB::transaction(function () use ($idsToDelete) {
+            TransactionItem::whereIn('transaction_id', $idsToDelete)->delete();
+            Transaction::whereIn('id', $idsToDelete)->delete();
+        });
+
+        ActivityLog::create([
+            'user_id' => Auth::id(),
+            'activity' => 'Hapus Pesanan (Bulk)',
+            'description' => 'User ' . Auth::user()->username . ' menghapus ' . count($idsToDelete) . ' pesanan sekaligus.',
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->header('User-Agent'),
+        ]);
+
+        return response()->json([
+            'message' => count($idsToDelete) . ' pesanan berhasil dihapus.',
+            'deleted_ids' => $idsToDelete,
+            'deleted_count' => count($idsToDelete),
+        ]);
+    }
+
+    protected function mailBuyerStatusUpdate(Transaction $transaction, string $statusLabel): void
+    {
+        $buyer = $transaction->user ?? User::find($transaction->user_id);
+
+        if (!$buyer || !$buyer->email) {
+            return;
+        }
+
+        $subject = "Status Pesanan #{$transaction->invoice_number} - {$statusLabel}";
+        $body = "Halo {$buyer->name},\n\nStatus pesanan #{$transaction->invoice_number} kamu sekarang: {$statusLabel}.\nSilakan cek dashboard atau notifikasi email untuk informasi selengkapnya.\n\nTerima kasih.";
+
+        Mail::raw($body, function ($message) use ($buyer, $subject) {
+            $message->to($buyer->email)->subject($subject);
+        });
     }
 
     public function payments()
@@ -1015,16 +1164,16 @@ class UserController extends Controller
     {
         $this->ensurePermission('settings.manage');
         $settings = Setting::all();
+        $settingsByKey = $settings->keyBy('key');
         
-        $carouselSetting = Setting::where('key', 'carousel_images')->first();
-        $carouselImages = $carouselSetting ? json_decode($carouselSetting->value, true) : [];
+        $carouselImages = json_decode($settingsByKey->get('carousel_images')->value ?? '[]', true) ?: [];
         $captchaSettingMap = [
-            'captcha_mode' => Setting::where('key', 'captcha_mode')->value('value') ?: 'offline',
-            'captcha_site_key' => Setting::where('key', 'captcha_site_key')->value('value'),
-            'captcha_secret_key' => Setting::where('key', 'captcha_secret_key')->value('value'),
+            'captcha_mode' => $settingsByKey->get('captcha_mode')?->value ?? 'offline',
+            'captcha_site_key' => $settingsByKey->get('captcha_site_key')?->value,
+            'captcha_secret_key' => $settingsByKey->get('captcha_secret_key')?->value,
         ];
         
-        return view('settings.index', compact('settings', 'carouselImages', 'captchaSettingMap'));
+        return view('settings.index', compact('settings', 'settingsByKey', 'carouselImages', 'captchaSettingMap'));
     }
 
     public function settingsUpdate(Request $request)
@@ -1033,13 +1182,15 @@ class UserController extends Controller
         
         if ($request->has('settings')) {
             foreach ($request->settings as $key => $value) {
+                $existingSetting = Setting::where('key', $key)->first();
+
                 Setting::updateOrCreate(
                     ['key' => $key],
                     [
                         'value' => $value,
-                        'type' => 'string',
-                        'label' => ucwords(str_replace('_', ' ', $key)),
-                        'group' => 'general',
+                        'type' => $existingSetting?->type ?? 'string',
+                        'label' => $existingSetting?->label ?? ucwords(str_replace('_', ' ', $key)),
+                        'group' => $existingSetting?->group ?? 'general',
                     ]
                 );
             }

@@ -74,6 +74,8 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/orders', [UserController::class, 'orders'])->middleware('permission:orders.manage')->name('orders.index');
     Route::post('/orders/{transaction}/status', [UserController::class, 'ordersUpdateStatus'])->middleware('permission:orders.manage')->name('orders.update-status');
+    Route::delete('/orders/bulk-delete', [UserController::class, 'ordersBulkDestroy'])->middleware('permission:orders.manage')->name('orders.bulk-destroy');
+    Route::delete('/orders/{transaction}', [UserController::class, 'ordersDestroy'])->middleware('permission:orders.manage')->name('orders.destroy');
 
     Route::get('/payments', [UserController::class, 'payments'])->middleware('permission:payments.manage')->name('payments.index');
     Route::post('/payments/{transaction}/confirm', [UserController::class, 'paymentsConfirm'])->middleware('permission:payments.manage')->name('payments.confirm');
@@ -98,11 +100,13 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/cart', [CartController::class, 'index'])->middleware('permission:cart.access')->name('cart.index');
     Route::post('/cart/add/{product}', [CartController::class, 'add'])->middleware('permission:cart.access')->name('cart.add');
+    Route::post('/cart/buy-now/{product}', [CartController::class, 'buyNow'])->middleware('permission:cart.access')->name('cart.buy-now');
     Route::post('/cart/update', [CartController::class, 'update'])->middleware('permission:cart.access')->name('cart.update');
     Route::post('/cart/remove', [CartController::class, 'remove'])->middleware('permission:cart.access')->name('cart.remove');
     Route::get('/checkout', [CartController::class, 'checkout'])->middleware('permission:cart.access')->name('cart.checkout');
     Route::post('/checkout', [CartController::class, 'processCheckout'])->middleware('permission:cart.access')->name('cart.process-checkout');
     Route::get('/my-orders', [CartController::class, 'myOrders'])->middleware('permission:buyer.orders')->name('buyer.orders');
+    Route::get('/my-orders/live', [CartController::class, 'buyerOrdersLive'])->middleware('permission:buyer.orders')->name('buyer.orders.live');
 
     Route::get('/notifications', [UserController::class, 'getNotifications'])->middleware('permission:notifications.access')->name('notifications.get');
     Route::post('/notifications/read/{id}', [UserController::class, 'markNotificationRead'])->middleware('permission:notifications.access')->name('notifications.read');

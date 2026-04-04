@@ -89,7 +89,7 @@
         </div>
     @endif
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div id="payments-live-region" class="grid grid-cols-1 md:grid-cols-2 gap-6">
         @forelse($payments as $payment)
             <div class="payment-card reveal">
                 <div class="payment-header">
@@ -135,14 +135,14 @@
 
                     @if($payment->payment_status === 'pending' && $payment->payment_proof)
                         <div class="grid grid-cols-2 gap-3 pt-4 border-t border-green-50">
-                            <form action="{{ route('payments.confirm', $payment->id) }}" method="POST">
+                            <form action="{{ route('payments.confirm', $payment->id) }}" method="POST" class="payment-action-form">
                                 @csrf
                                 <button type="submit" name="payment_status" value="confirmed" 
                                     class="w-full py-3 bg-green-600 text-white rounded-xl font-bold text-xs hover:bg-green-700 transition-all shadow-md">
                                     KONFIRMASI
                                 </button>
                             </form>
-                            <form action="{{ route('payments.confirm', $payment->id) }}" method="POST">
+                            <form action="{{ route('payments.confirm', $payment->id) }}" method="POST" class="payment-action-form">
                                 @csrf
                                 <button type="submit" name="payment_status" value="rejected" 
                                     class="w-full py-3 bg-red-500 text-white rounded-xl font-bold text-xs hover:bg-red-600 transition-all shadow-md">
@@ -175,6 +175,105 @@
             });
         }, { threshold: 0.1 });
         document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+        const liveRegion = document.getElementById('payments-live-region');
+
+        if (!liveRegion) {
+            return;
+        }
+
+        let isRefreshing = false;
+
+        async function refreshPaymentsRegion() {
+            if (isRefreshing) {
+                return;
+            }
+
+            isRefreshing = true;
+
+            try {
+                const response = await fetch(window.location.href, {
+                    headers: {
+                        'Accept': 'text/html',
+                    }
+                });
+
+                if (!response.ok) {
+                    return;
+                }
+
+                const html = await response.text();
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const nextRegion = doc.getElementById('payments-live-region');
+
+                if (!nextRegion) {
+                    return;
+                }
+
+                liveRegion.innerHTML = nextRegion.innerHTML;
+                bindPaymentForms();
+            } catch (error) {
+                console.error('Gagal refresh daftar pembayaran.', error);
+            } finally {
+                isRefreshing = false;
+            }
+        }
+
+        function bindPaymentForms() {
+            document.querySelectorAll('.payment-action-form').forEach((form) => {
+                if (form.dataset.ajaxBound === 'true') {
+                    return;
+                }
+
+                form.dataset.ajaxBound = 'true';
+
+                form.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+
+                    const submitter = event.submitter;
+
+                    if (!submitter) {
+                        return;
+                    }
+
+                    const formData = new FormData(form);
+                    formData.set('payment_status', submitter.value);
+
+                    const buttons = form.querySelectorAll('button[type="submit"]');
+                    buttons.forEach((button) => button.disabled = true);
+
+                    try {
+                        const response = await fetch(form.action, {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                            body: formData,
+                        });
+
+                        if (!response.ok) {
+                            throw new Error('Gagal memperbarui pembayaran.');
+                        }
+
+                        if (typeof showToast === 'function') {
+                            showToast('Status pembayaran berhasil diperbarui.', 'success');
+                        }
+
+                        await refreshPaymentsRegion();
+                    } catch (error) {
+                        buttons.forEach((button) => button.disabled = false);
+
+                        if (typeof showToast === 'function') {
+                            showToast('Gagal memperbarui pembayaran.', 'error');
+                        }
+                    }
+                });
+            });
+        }
+
+        bindPaymentForms();
+        setInterval(refreshPaymentsRegion, 5000);
     });
 </script>
 @endpush

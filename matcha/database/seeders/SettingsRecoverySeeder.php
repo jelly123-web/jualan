@@ -26,7 +26,7 @@ class SettingsRecoverySeeder extends Seeder
 
         Setting::updateOrCreate(
             ['key' => 'app_name'],
-            ['value' => config('app.name', 'MatchaKu'), 'type' => 'string', 'label' => 'Nama Aplikasi', 'group' => 'general']
+            ['value' => config('app.name', "CIYA's"), 'type' => 'string', 'label' => 'Nama Aplikasi', 'group' => 'general']
         );
 
         Setting::updateOrCreate(
